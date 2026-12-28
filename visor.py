@@ -153,7 +153,10 @@ def command(text):
         for _ in range(times):
             press(code)
         return "Готово"
-    tab = next((name for name in TABS if re.sub(r"\b(?:эту|текущую) ", "", low).startswith(name)), None)
+    said = re.sub(r"\b(?:эту|текущую) ", "", low)
+    said = re.sub(r"^(?:открой|создай) (?:(?:новую|пустую|ещё одну|еще одну) )?вкладку(?: в браузере)?$", "новая вкладка", said)
+    said = re.sub(r"^(?:(?:открой|включи|переключи на) )?(следующ|предыдущ)ую вкладку", r"\1ая вкладка", said)
+    tab = next((name for name in TABS if said.startswith(name)), None)
     if tab:
         window = browser_window()
         if not window:
@@ -186,7 +189,7 @@ def command(text):
             os.startfile("https://www.google.com/search?q=" + quote_plus(rest))
         return "Открыл поиск"
     if verb in ("открой", "включи", "запусти"):
-        name = " ".join(re.sub(r"\b(?:в браузере|сайт)\b", "", rest, flags=re.I).split())
+        name = " ".join(re.sub(r"\b(?:в браузере|сайт|(?:новую )?вкладку)\b", "", rest, flags=re.I).split())
         if not name:
             name = "браузер"
         # Прямые пути и ссылки берём только из OPEN, а не из присланного текста.

@@ -76,6 +76,14 @@ class Test(unittest.TestCase):
             app.command(text)
             self.windll.user32.PostMessageW.assert_called_once_with(self.browser_window.return_value, 0x112, 34015, 0)
             self.windll.user32.PostMessageW.reset_mock()
+        for text, code in {"Открой вкладку": 34014, "открой новую вкладку в браузере": 34014, "новая вкладка": 34014,
+                           "открой следующую вкладку": 34016, "предыдущую вкладку": 34017}.items():
+            app.command(text)
+            self.windll.user32.PostMessageW.assert_called_once_with(self.browser_window.return_value, 0x112, code, 0)
+            self.windll.user32.PostMessageW.reset_mock()
+        self.startfile.assert_not_called()
+        app.command("открой вкладку chess.com")
+        self.startfile.assert_called_once_with("https://chess.com")
         self.browser_window.return_value = None
         self.assertIn("Не нашёл", app.command("закрой вкладку"))
         self.windll.user32.PostMessageW.assert_not_called()
