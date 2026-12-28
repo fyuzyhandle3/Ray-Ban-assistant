@@ -20,7 +20,7 @@ class Test(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        for name in ("press", "powershell", "os.startfile", "subprocess.run", "threading.Timer", "ctypes.windll", "browser_window"):
+        for name in ("press", "powershell", "os.startfile", "subprocess.run", "threading.Timer", "ctypes.windll", "browser_window", "active_window", "windows"):
             p = patch(f"{app.__name__}.{name}")
             setattr(self, name.split(".")[-1], p.start())
             self.addCleanup(p.stop)
@@ -63,7 +63,11 @@ class Test(unittest.TestCase):
                           "Открой Chess.com.": "https://chess.com",
                           "открой сайт chess точка ком": "https://chess.com",
                           "открой ютуб в браузере": "https://www.youtube.com",
-                          "открой сайт чесс": "https://www.google.com/search?q=" + app.quote_plus("чесс")}.items():
+                          "открой сайт чесс": "https://chess.com",
+                          "открой вкладку чесс точка ком": "https://chess.com",
+                          "открой в браузере вкладку faceit": "https://www.faceit.com",
+                          "зайди на твич": "https://www.twitch.tv",
+                          "открой сайт абракадабра": "https://www.google.com/search?q=" + app.quote_plus("абракадабра")}.items():
             app.command(text)
             self.startfile.assert_called_with(url)
         self.startfile.reset_mock()
@@ -87,6 +91,58 @@ class Test(unittest.TestCase):
         self.browser_window.return_value = None
         self.assertIn("Не нашёл", app.command("закрой вкладку"))
         self.windll.user32.PostMessageW.assert_not_called()
+
+    def test_phrases(self):
+        tables = [app.KEYS, app.WINDOW, app.POWER]
+        words = [word for table in tables for word in table]
+        self.assertEqual(len(words), len(set(words)), "одна фраза в двух таблицах")
+        for word in [*words, *app.APPS, *app.SITES]:
+            self.assertEqual(word, word.strip().lower().replace("ё", "е"))
+        self.assertTrue(all(name in app.APPS or name in app.SITES or app.site_url(name) for name in app.BUTTONS))
+        for word in app.WINDOW:  # каждую фразу должно быть слышно целиком, после всех замен
+            self.assertEqual(app.command(word), "Готово", word)
+            self.assertEqual(self.windll.user32.PostMessageW.call_args[0][2], app.WINDOW[word], word)
+        for word in app.KEYS:
+            self.press.reset_mock()
+            self.assertEqual(app.command(word), "Готово", word)
+            self.assertEqual((self.press.call_args[0], self.press.call_count), app.KEYS[word], word)
+
+    def test_open_system(self):
+        for text, target in {"открой проводник": "explorer.exe", "Открой папку загрузки": "shell:Downloads",
+                             "открой мне пожалуйста настройки": "ms-settings:",
+                             "открой телеграм": "https://web.telegram.org"}.items():  # программы нет, есть сайт
+            app.command(text)
+            self.startfile.assert_called_with(target)
+        for name in ("Google Chrome.lnk", "FACEIT.lnk", "FACEIT AC.lnk"):
+            (app.DIR / name).touch()
+        for text, name in {"открой браузер": "Google Chrome.lnk", "открой Chrome": "Google Chrome.lnk",
+                           "открой фейсит": "FACEIT.lnk", "открой в браузере": "Google Chrome.lnk"}.items():
+            app.command(text)
+            self.startfile.assert_called_with(app.DIR / name)
+
+    def test_search(self):
+        for text, start in {"открой на ютубе котики": "https://www.youtube.com/results", "загугли котики": "https://www.google.com/search?q=",
+                            "найди в картинках котики": "https://www.google.com/search?tbm=isch", "найди в москве котики": "https://www.google.com/search?q=",
+                            "переведи котики": "https://translate.google.com/?sl=auto&tl=en"}.items():
+            app.command(text)
+            self.assertTrue(self.startfile.call_args[0][0].startswith(start), text)
+
+    def test_close_window(self):
+        self.windows.return_value = [(1, "South Korea"), (2, "Discord - Google Chrome"), (3, "#чат - Discord")]
+        self.assertEqual(app.WINDOW["закрытая вкладка"], 34028)  # «открой закрытую вкладку»
+        for text, window in {"закрой дискорд": 3, "закрой хром": 2}.items():
+            app.command(text)
+            self.windll.user32.PostMessageW.assert_called_with(window, 0x112, 0xF060, 0)
+        self.windll.user32.PostMessageW.reset_mock()
+        for text in ("закрой ea", "закрой вкладку ютуб", "закрой стим"):
+            self.assertIn("Не нашёл", app.command(text))
+        self.active_window.return_value = None
+        self.assertIn("Нет", app.command("закрой окно"))
+        self.windll.user32.PostMessageW.assert_not_called()
+
+    def test_volume(self):
+        app.command("громкость на 30%")
+        self.assertEqual([call[0][0] for call in self.press.call_args_list], [0xAE] * 50 + [0xAF] * 15)
 
     def test_timer(self):
         for text, seconds in {"таймер на 20 минут": 1200, "таймер на минуту": 60, "таймер на полчаса": 1800,

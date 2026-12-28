@@ -32,20 +32,133 @@ ICON = Path(__file__).resolve().parent / "visor.ico"
 MAX_MEDIA = 2_000_000_000  # видео
 BLACK, WHITE, GREY, RED = "#0b0b0b", "#f4f1ec", "#a09c96", "#c8101a"
 
-# Кнопки «Открыть» и слова для голоса. "что говоришь": "ссылка, путь или имя ярлыка из меню «Пуск» или с рабочего стола"
-OPEN = {
-    "ютуб": "https://www.youtube.com",
-    "музыку": "https://music.youtube.com",
-    "браузер": "Google Chrome",
-    "дискорд": "Discord",
-    "стим": "Steam",
-    "контру": "Counter-Strike 2",
-    "доту": "Dota 2",
-    "валорант": "VALORANT",
-    "фортнайт": "Fortnite",
-    "роблокс": "Roblox Player",
-    "почту": "https://mail.google.com",
-    "фото": str(DIR / "photos"),
+
+def phrases(table):
+    """{что сделать: "фраза, фраза"} -> {фраза: что сделать}. Фразы пишем строчными и без «ё»."""
+    return {phrase: action for action, line in table.items() for phrase in line.split(", ")}
+
+
+# Кнопки «Открыть» на странице, голосом можно открыть и всё остальное
+BUTTONS = ("ютуб", "музыку", "браузер", "проводник", "дискорд", "стим", "фейсит", "chess.com", "контру", "доту",
+           "валорант", "фортнайт", "роблокс", "почту", "загрузки", "фото")
+
+# "имя ярлыка, программа .exe, путь или адрес Windows": "что говоришь"
+APPS = phrases({
+    "Google Chrome": "браузер, хром, chrome, гугл хром, google chrome",
+    "Microsoft Edge": "эдж, edge, майкрософт эдж",
+    "Discord": "дискорд, discord",
+    "Telegram": "телеграм, телеграмм, телегу, telegram",
+    "WhatsApp": "ватсап, вацап, whatsapp",
+    "Zoom Workplace": "зум, zoom",
+    "Spotify": "спотифай, spotify",
+    "Steam": "стим, steam",
+    "Epic Games Launcher": "эпик, эпик геймс, epic games",
+    "EA": "еа, иэй, ea, origin",
+    "Ubisoft Connect": "юбисофт, ubisoft",
+    "Riot Client": "райот, риот, riot",
+    "Rockstar Games Launcher": "рокстар, rockstar",
+    "Counter-Strike 2": "контру, контра, кс, кс 2, кс2, cs, cs 2, cs2, каэс, контр страйк, counter strike",
+    "Dota 2": "доту, дота, доту 2, dota, dota 2",
+    "VALORANT": "валорант, валик, valorant",
+    "Fortnite": "фортнайт, форточку, fortnite",
+    "Roblox Player": "роблокс, roblox",
+    "Roblox Studio": "роблокс студио, роблокс студию, roblox studio",
+    "FACEIT": "фейсит, фэйсит, faceit",
+    "FACEIT AC": "античит, фейсит античит, faceit ac",
+    "PUBG BATTLEGROUNDS": "пубг, пабг, pubg",
+    "Grand Theft Auto V": "гта, гта 5, gta, gta 5",
+    "Forza Horizon": "форзу, форза, forza",
+    "TLauncher": "майнкрафт, minecraft, тлаунчер",
+    "Soundpad": "саундпад, soundpad",
+    "Wallpaper Engine": "обои, wallpaper engine",
+    "Blender": "блендер, blender",
+    "PyCharm": "пайчарм, pycharm",
+    "Visual Studio Code": "вс код, vs code, visual studio code, редактор кода",
+    "NVIDIA App": "нвидиа, nvidia",
+    "MSI Afterburner": "афтербернер, afterburner",
+    "Razer Synapse": "рейзер, razer",
+    "explorer.exe": "проводник, explorer",
+    "notepad.exe": "блокнот, notepad",
+    "calc.exe": "калькулятор",
+    "mspaint.exe": "паинт, пейнт, paint",
+    "taskmgr.exe": "диспетчер задач, диспетчер",
+    "control.exe": "панель управления",
+    "osk.exe": "экранную клавиатуру",
+    "shell:MyComputerFolder": "мой компьютер, этот компьютер, диски",
+    "shell:Downloads": "загрузки, скачанное",
+    "shell:Personal": "документы, мои документы",
+    "shell:My Pictures": "картинки, изображения",
+    "shell:Screenshots": "скриншоты",
+    "shell:My Video": "видео",
+    "shell:RecycleBinFolder": "корзину, корзина",
+    str(DIR / "photos"): "фото, фотки, снимки, снимки с очков",
+    "ms-settings:": "настройки, параметры, настройки компьютера",
+    "ms-settings:sound": "настройки звука",
+    "ms-settings:display": "настройки экрана",
+    "ms-settings:network": "настройки интернета, настройки сети",
+    "ms-settings:appsfeatures": "установленные программы",
+    "ms-settings:windowsupdate": "обновления, обновления windows",
+})
+# Сайты: их же открывает «сайт …», «вкладку …» и «… в браузере», даже если есть такая программа
+SITES = phrases({
+    "www.youtube.com": "ютуб, ютюб, youtube",
+    "www.youtube.com/feed/subscriptions": "подписки",
+    "music.youtube.com": "музыку, музыка, ютуб музыку, youtube music",
+    "www.google.com": "гугл, google",
+    "ya.ru": "яндекс, yandex",
+    "mail.google.com": "почту, почта, гмейл, джимейл, gmail",
+    "drive.google.com": "гугл диск, google диск, google drive",
+    "docs.google.com": "гугл документы, google документы, google docs",
+    "sheets.google.com": "гугл таблицы, google таблицы",
+    "calendar.google.com": "календарь, гугл календарь",
+    "photos.google.com": "гугл фото, google фото",
+    "translate.google.com": "переводчик, гугл переводчик",
+    "www.google.com/maps": "карты, карту, гугл карты, google maps",
+    "chess.com": "чесс, чес, chess, шахматы",
+    "lichess.org": "личес, личесс, lichess",
+    "www.faceit.com": "фейсит, фэйсит, faceit",
+    "store.steampowered.com": "стим, steam, магазин стим",
+    "www.hltv.org": "хлтв, hltv",
+    "www.twitch.tv": "твич, twitch",
+    "kick.com": "кик, kick",
+    "discord.com/app": "дискорд, discord",
+    "web.telegram.org": "телеграм, телеграмм, телегу, telegram",
+    "web.whatsapp.com": "ватсап, вацап, whatsapp",
+    "vk.com": "вк, вконтакте, контакт, vk",
+    "www.instagram.com": "инстаграм, инстаграмм, инсту, instagram",
+    "www.tiktok.com": "тикток, тик ток, tiktok",
+    "x.com": "твиттер, икс, twitter",
+    "www.facebook.com": "фейсбук, facebook",
+    "www.reddit.com": "реддит, reddit",
+    "www.pinterest.com": "пинтерест, pinterest",
+    "www.netflix.com": "нетфликс, netflix",
+    "www.kinopoisk.ru": "кинопоиск",
+    "open.spotify.com": "спотифай, spotify",
+    "soundcloud.com": "саундклауд, soundcloud",
+    "www.roblox.com": "роблокс, roblox",
+    "create.roblox.com": "роблокс креатор",
+    "github.com": "гитхаб, гит хаб, github",
+    "stackoverflow.com": "стак оверфлоу, stack overflow",
+    "chatgpt.com": "чат гпт, чат джипити, chatgpt, chat gpt",
+    "claude.ai": "клод, claude",
+    "gemini.google.com": "гемини, джемини, gemini",
+    "ru.wikipedia.org": "википедию, википедия, вики, wikipedia",
+    "www.amazon.com": "амазон, amazon",
+    "www.aliexpress.com": "алиэкспресс, али, aliexpress",
+    "www.speedtest.net": "спидтест, скорость интернета, speedtest",
+    "www.google.com/search?q=погода": "погоду, погода",
+    "www.google.com/search?q=курс+доллара": "курс доллара, курс валют",
+    "news.google.com": "новости",
+})
+# Где искать: «найди на ютубе …». Начало слова, чтобы подошёл любой падеж
+SEARCH = {
+    "https://www.youtube.com/results?search_query=": ("ютуб", "ютюб", "youtube"),
+    "https://www.google.com/search?tbm=isch&q=": ("картинк",),
+    "https://www.google.com/maps/search/": ("карт",),
+    "https://www.google.com/search?q=": ("гугл", "google", "интернет"),
+    "https://ru.wikipedia.org/w/index.php?search=": ("вики", "wiki"),
+    "https://www.twitch.tv/search?term=": ("твич", "twitch"),
+    "https://store.steampowered.com/search/?term=": ("стим", "steam"),
 }
 START_MENU = r"Microsoft\Windows\Start Menu"
 SHORTCUTS = [  # (папка, шаблон): рабочий стол без вложенных папок, меню «Пуск» целиком
@@ -53,20 +166,67 @@ SHORTCUTS = [  # (папка, шаблон): рабочий стол без вл
     (Path(os.environ["APPDATA"]) / START_MENU, "**/*"), (Path(os.environ["PROGRAMDATA"]) / START_MENU, "**/*"),
 ]
 
-# слово: (код клавиши Windows, сколько раз нажать)
-KEYS = {
-    "пауза": (0xB3, 1), "продолжи": (0xB3, 1),
-    "дальше": (0xB0, 1), "назад": (0xB1, 1),
-    "громче": (0xAF, 5), "тише": (0xAE, 5), "без звука": (0xAD, 1),
-}
+# (клавиши Windows, сколько раз нажать): "что говоришь"
+# Enter здесь нет намеренно: с «напечатай» он позволил бы выполнить на ПК любую команду.
+KEYS = phrases({
+    ((0xB3,), 1): "пауза, продолжи, стоп, играй, поставь на паузу, сними с паузы, выключи музыку, останови музыку",
+    ((0xB0,), 1): "дальше, следующий трек, следующая песня, следующую песню, включи следующую песню",
+    ((0xB1,), 1): "назад, предыдущий трек, предыдущая песня, предыдущую песню, включи предыдущую песню",
+    ((0xAF,), 5): "громче, сделай громче, погромче",
+    ((0xAE,), 5): "тише, сделай тише, потише",
+    ((0xAF,), 50): "громкость на максимум, максимальная громкость",
+    ((0xAF,), 1): "включи звук, верни звук",  # в Windows «громче» снимает беззвучный режим
+    ((0xAD,), 1): "без звука, выключи звук",
+    ((0x5B, 0x4D), 1): "сверни все, сверни все окна, рабочий стол, покажи рабочий стол, открой рабочий стол",
+    ((0x5B, 0x10, 0x4D), 1): "разверни все, разверни все окна, верни окна",
+    ((0x5B, 0x2C), 1): "скриншот, сделай скриншот, снимок экрана, сделай снимок экрана",
+    ((0x12, 0x09), 1): "другое окно, переключи окно, предыдущее окно",
+    ((0x22,), 1): "вниз, листай вниз, прокрути вниз, листай, ниже",
+    ((0x21,), 1): "вверх, листай вверх, прокрути вверх, выше",
+    ((0x11, 0x24), 1): "в начало, в начало страницы",
+    ((0x11, 0x23), 1): "в конец, в конец страницы",
+    ((0x11, 0x41), 1): "выдели все",
+    ((0x11, 0x43), 1): "скопируй, копируй",
+    ((0x11, 0x56), 1): "вставь",
+    ((0x11, 0x5A), 1): "отмени действие, верни как было",
+    ((0x11, 0x53), 1): "сохрани, сохрани файл",
+})
 
-# команда: её номер внутри Chromium (chrome/app/chrome_command_ids.h)
-# shortcut: только браузеры на Chromium, для Firefox понадобятся сочетания клавиш
-TABS = {
-    "закрой вкладку": 34015, "верни вкладку": 34028,
-    "предыдущая вкладка": 34017, "следующая вкладка": 34016,
-    "новая вкладка": 34014, "обнови страницу": 33002,
-}
+# номер команды окна. До 0xF000: внутри Chromium (chrome/app/chrome_command_ids.h), дальше: системные, для активного окна
+# shortcut: вкладки только в браузерах на Chromium, для Firefox понадобятся сочетания клавиш
+TAB_BUTTONS = ("закрой вкладку", "верни вкладку", "предыдущая вкладка", "следующая вкладка", "новая вкладка", "обнови страницу")
+WINDOW = phrases({
+    34015: "закрой вкладку",
+    34028: "верни вкладку, верни закрытую вкладку, закрытая вкладка",
+    34017: "предыдущая вкладка",
+    34016: "следующая вкладка",
+    34014: "новая вкладка, пустая вкладка, открой вкладку, создай вкладку, открой еще одну вкладку",
+    34018: "первая вкладка",
+    34019: "вторая вкладка",
+    34020: "третья вкладка, третью вкладку, открой третью вкладку",
+    34026: "последняя вкладка, последнюю вкладку, открой последнюю вкладку",
+    34027: "дублируй вкладку, продублируй вкладку",
+    33000: "страница назад, предыдущая страница, вернись назад, вернись на страницу назад",
+    33001: "страница вперед, следующая страница",
+    33002: "обнови страницу, обнови, обнови вкладку, перезагрузи страницу",
+    34000: "новое окно, открой новое окно, открой новое окно браузера",
+    34001: "инкогнито, открой инкогнито, режим инкогнито, открой режим инкогнито",
+    34030: "полный экран, на весь экран, выйди из полного экрана",
+    35000: "добавь в закладки, сохрани в закладки",
+    38001: "увеличь, увеличь масштаб, увеличь страницу, крупнее",
+    38003: "уменьши, уменьши масштаб, уменьши страницу, мельче",
+    38002: "обычный масштаб, верни масштаб",
+    40010: "история, открой историю, покажи историю",
+    40011: "закладки, открой закладки, покажи закладки",
+    40012: "загрузки браузера, открой загрузки браузера",
+    0xF060: "закрой окно, закрой программу, закрой игру",
+    0xF020: "сверни окно, сверни, сверни программу, сверни игру",
+    0xF030: "разверни окно, разверни",
+})
+POWER = phrases({
+    "/s": "выключи компьютер, выключи комп, выключи пк",
+    "/r": "перезагрузи компьютер, перезагрузи комп, перезагрузи пк, перезапусти компьютер",
+})
 BROWSERS = ("chrome.exe", "msedge.exe", "opera.exe", "browser.exe", "brave.exe")
 
 
@@ -87,19 +247,40 @@ def program(window):
     return os.path.basename(path.value).lower()
 
 
-def browser_window():
-    """Верхнее несвёрнутое окно браузера или None."""
-    user32, windows = ctypes.windll.user32, []
+def windows():
+    """Видимые окна [(окно, заголовок)] сверху вниз."""
+    user32, found = ctypes.windll.user32, []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def visit(window, _):  # Windows перечисляет окна сверху вниз
-        if (user32.IsWindowVisible(window) and not user32.IsIconic(window) and user32.GetWindowTextLengthW(window)
-                and program(window) in BROWSERS):
-            windows.append(window)
-        return not windows
+    def visit(window, _):
+        title = ctypes.create_unicode_buffer(512)
+        if user32.IsWindowVisible(window) and user32.GetWindowTextW(window, title, 512):
+            found.append((window, title.value.strip()))
+        return True
 
     user32.EnumWindows(visit, 0)
-    return windows[0] if windows else None
+    return [(window, title) for window, title in found if title != "Program Manager"]  # это сам рабочий стол
+
+
+def browser_window():
+    """Верхнее несвёрнутое окно браузера или None."""
+    return next((window for window, _ in windows()
+                 if not ctypes.windll.user32.IsIconic(window) and program(window) in BROWSERS), None)
+
+
+def active_window():
+    """Активное окно или None, если это рабочий стол или сам VISOR: без него пульт перестанет работать."""
+    active, pid = ctypes.windll.user32.GetForegroundWindow(), wintypes.DWORD()
+    ctypes.windll.user32.GetWindowThreadProcessId(active, ctypes.byref(pid))
+    return active if pid.value != os.getpid() and any(window == active for window, _ in windows()) else None
+
+
+def app_window(name):
+    """Верхнее окно программы: заголовок кончается её именем («Вкладка - Google Chrome») или None."""
+    if name.endswith(".exe"):
+        return next((window for window, _ in windows() if program(window) == name), None)
+    return next((window for window, title in windows()
+                 if re.search(rf"(?:^|\W){re.escape(name)}$", title, re.I)), None)
 
 
 def powershell(script, value):
@@ -145,34 +326,72 @@ def site_url(name):
     return "https://" + name if re.fullmatch(r"(?:[a-zа-яё0-9-]+\.)+[a-zа-яё]{2,}", name) else None
 
 
+def find_target(name, site):
+    """Что открыть по имени. site: просили именно сайт, программы не подходят."""
+    key = name.lower().replace("ё", "е")
+    app = APPS.get(key, "")
+    if app and not site:
+        # Прямые пути и адреса берём только из APPS, а не из присланного текста.
+        target = app if ":" in app or app.endswith(".exe") else find_shortcut(app)
+        if target:
+            return target
+    address = SITES.get(key) or SITES.get(re.sub(r"(?: точка)? (?:com|ком)$", "", key))
+    if address:
+        return "https://" + address
+    return (None if site else find_shortcut(name)) or site_url(name)
+
+
+def open_or_search(name):
+    site = re.search(r"\b(?:в браузере|сайт|вкладку)\b", name, re.I)
+    name = re.sub(r"\b(?:в браузере|сайт|(?:новую )?вкладку|на компьютере|на компе|пожалуйста)\b", "", name, flags=re.I)
+    name = re.sub(r"^(?:(?:мне|на|в|во|программу|приложение|игру|папку) )+", "", " ".join(name.split()), flags=re.I)
+    if not name:
+        name, site = "браузер", None
+    target = find_target(name, site)
+    if target:
+        os.startfile(target)
+        return f"Открываю {name}"
+    if site:  # просили сайт, но адрес не разобрать
+        os.startfile("https://www.google.com/search?q=" + quote_plus(name))
+        return f"Не понял адрес, ищу {name}"
+    return f"Не нашёл на компьютере: {name}"
+
+
 def command(text):
     text = " ".join(text.split()).strip(" .!?")
-    low = text.lower()
-    if low in KEYS:
-        code, times = KEYS[low]
+    said = text.lower().replace("ё", "е")
+    said = re.sub(r",(?!\d)|\b(?:пожалуйста|эту|это|текущую|которая .*|в браузере|на компьютере|на компе)(?!\w)", "", said)
+    said = " ".join(said.split())
+    said = re.sub(r"^(?:(?:открой|создай|включи|покажи|переключи на|перейди на) )?(\w+)ую вкладку$", r"\1ая вкладка", said)
+    if said in KEYS:
+        codes, times = KEYS[said]
         for _ in range(times):
-            press(code)
+            press(*codes)
         return "Готово"
-    said = re.sub(r"\b(?:эту|текущую) ", "", low)
-    said = re.sub(r"^(?:открой|создай) (?:(?:новую|пустую|ещё одну|еще одну) )?вкладку(?: в браузере)?$", "новая вкладка", said)
-    said = re.sub(r"^(?:(?:открой|включи|переключи на) )?(следующ|предыдущ)ую вкладку", r"\1ая вкладка", said)
-    tab = next((name for name in TABS if said.startswith(name)), None)
-    if tab:
-        window = browser_window()
+    if said in WINDOW:
+        action = WINDOW[said]
+        window = active_window() if action >= 0xF000 else browser_window()
         if not window:
-            return "Не нашёл открытый браузер"
+            return "Нет открытого окна" if action >= 0xF000 else "Не нашёл открытый браузер"
         # WM_SYSCOMMAND прямо окну: активное окно не меняется, и клавиши не попадут в игру.
-        ctypes.windll.user32.PostMessageW(window, 0x112, TABS[tab], 0)
+        ctypes.windll.user32.PostMessageW(window, 0x112, action, 0)
         return "Готово"
-    if low.startswith("таймер"):
-        return start_timer(low)
-    if low in ("заблокируй", "заблокируй компьютер"):
+    volume = re.fullmatch(r"(?:сделай |поставь )?громкость (?:на )?(\d{1,3})(?: ?%| процент\w*)?", said)
+    if volume:  # одно нажатие меняет громкость на 2%
+        level = min(int(volume[1]), 100)
+        for code, times in ((0xAE, 50), (0xAF, level // 2)):
+            for _ in range(times):
+                press(code)
+        return f"Громкость {level}"
+    if said.startswith("таймер") or said.startswith("поставь таймер"):
+        return start_timer(said)
+    if said in ("заблокируй", "заблокируй компьютер"):
         ctypes.windll.user32.LockWorkStation()
         return "Заблокировал"
-    if low in ("выключи компьютер", "выключи комп"):
-        subprocess.run(["shutdown", "/s", "/t", "60"], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
-        return "Выключу через минуту. Чтобы отменить, скажи: отмени"
-    if low in ("отмени", "отмена"):
+    if said in POWER:
+        subprocess.run(["shutdown", POWER[said], "/t", "60"], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        return f"{'Выключу' if POWER[said] == '/s' else 'Перезагружу'} через минуту. Чтобы отменить, скажи: отмени"
+    if said in ("отмени", "отмена"):
         cancelled = subprocess.run(["shutdown", "/a"], capture_output=True,
                                    creationflags=subprocess.CREATE_NO_WINDOW).returncode == 0
         return "Выключение отменено" if cancelled else "Выключение не запланировано"
@@ -181,33 +400,31 @@ def command(text):
     verb = verb.lower().strip(",:")
     if not rest:
         return f"Не знаю команду: {text}" if text else "Ничего не услышал"
-    if verb == "найди":
-        youtube = re.match(r"(?:на|в) (?:ютубе?|youtube) (.+)", rest, re.I)
-        if youtube:
-            os.startfile("https://www.youtube.com/results?search_query=" + quote_plus(youtube[1]))
-        else:
-            os.startfile("https://www.google.com/search?q=" + quote_plus(rest))
+    opening = verb in ("открой", "включи", "запусти", "зайди", "перейди", "покажи")
+    if opening or verb in ("найди", "поищи", "загугли", "погугли"):
+        place = re.match(r"(?:на|в) (\S+) (.+)", rest, re.I)
+        url = place and next((url for url, names in SEARCH.items() if place[1].lower().startswith(names)), None)
+        if opening and not url:
+            return open_or_search(rest)
+        os.startfile((url or "https://www.google.com/search?q=") + quote_plus(place[2] if url else rest))
         return "Открыл поиск"
-    if verb in ("открой", "включи", "запусти"):
-        name = " ".join(re.sub(r"\b(?:в браузере|сайт|(?:новую )?вкладку)\b", "", rest, flags=re.I).split())
-        if not name:
-            name = "браузер"
-        # Прямые пути и ссылки берём только из OPEN, а не из присланного текста.
-        target = OPEN.get(name.lower(), "")
-        if "\\" not in target and "://" not in target:
-            target = find_shortcut(target or name) or site_url(name)
-        if not target and name != rest:  # просили сайт, но адрес не разобрать: «открой сайт чесс»
-            os.startfile("https://www.google.com/search?q=" + quote_plus(name))
-            return f"Не понял адрес, ищу {name}"
-        if not target:
-            return f"Не нашёл на компьютере: {name}"
-        os.startfile(target)
-        return f"Открываю {name}"
-    if verb == "запиши":
+    if verb == "переведи":
+        rest = re.sub(r"^на (?:английский|русский) ", "", rest, flags=re.I)
+        language = "en" if re.search("[а-яё]", rest, re.I) else "ru"
+        os.startfile(f"https://translate.google.com/?sl=auto&tl={language}&text=" + quote_plus(rest))
+        return "Открыл перевод"
+    if verb == "закрой":
+        name = said.partition(" ")[2]
+        window = app_window(APPS.get(name, name))
+        if not window:
+            return f"Не нашёл окно: {name}"
+        ctypes.windll.user32.PostMessageW(window, 0x112, 0xF060, 0)  # как крестик: программа спросит про несохранённое
+        return f"Закрываю {name}"
+    if verb in ("запиши", "запомни"):
         with open(DIR / "notes.txt", "a", encoding="utf-8") as notes:
             notes.write(f"{time.strftime('%Y-%m-%d %H:%M')}  {rest}\n")
         return "Записал"
-    if verb == "напечатай":
+    if verb in ("напечатай", "напиши"):
         powershell("Set-Clipboard -Value $env:VISOR", rest)
         press(0x11, 0x56)  # Ctrl+V
         return "Напечатал"
@@ -338,8 +555,8 @@ async function sendFile(path, file) {
   } catch { $("status").textContent = "Не смог прочитать файл"; }
 }
 for (const input of document.querySelectorAll(".shoot input")) input.onchange = shoot;
-</script></html>""".replace("OPEN_NAMES", json.dumps(list(OPEN), ensure_ascii=False)).replace(
-    "TAB_NAMES", json.dumps(list(TABS), ensure_ascii=False))
+</script></html>""".replace("OPEN_NAMES", json.dumps(BUTTONS, ensure_ascii=False)).replace(
+    "TAB_NAMES", json.dumps(TAB_BUTTONS, ensure_ascii=False))
 
 
 class Handler(BaseHTTPRequestHandler):
