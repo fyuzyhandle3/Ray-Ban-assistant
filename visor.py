@@ -27,7 +27,7 @@ import segno
 PORT = 8765
 # В собранном .exe __file__ указывает на временную папку, поэтому заметки и ключ храним рядом с .exe.
 DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-ICON = Path(__file__).resolve().parent / "icon.ico"
+ICON = Path(__file__).resolve().parent / "visor.ico"
 MAX_PHOTO = 30_000_000
 BLACK, WHITE, GREY, RED = "#0b0b0b", "#f4f1ec", "#a09c96", "#c8101a"
 
