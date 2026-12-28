@@ -20,7 +20,7 @@ class Test(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        for name in ("press", "powershell", "os.startfile", "subprocess.run", "threading.Timer", "ctypes.windll"):
+        for name in ("press", "powershell", "os.startfile", "subprocess.run", "threading.Timer", "ctypes.windll", "browser_window"):
             p = patch(f"{app.__name__}.{name}")
             setattr(self, name.split(".")[-1], p.start())
             self.addCleanup(p.stop)
@@ -71,6 +71,15 @@ class Test(unittest.TestCase):
             app.command(text)
         self.startfile.assert_not_called()
 
+    def test_tabs(self):
+        for text in ("Закрой вкладку", "закрой текущую вкладку в браузере", "закрой вкладку которая сейчас открыта"):
+            app.command(text)
+            self.windll.user32.PostMessageW.assert_called_once_with(self.browser_window.return_value, 0x112, 34015, 0)
+            self.windll.user32.PostMessageW.reset_mock()
+        self.browser_window.return_value = None
+        self.assertIn("Не нашёл", app.command("закрой вкладку"))
+        self.windll.user32.PostMessageW.assert_not_called()
+
     def test_timer(self):
         for text, seconds in {"таймер на 20 минут": 1200, "таймер на минуту": 60, "таймер на полчаса": 1800,
                               "таймер на 1 час 20 минут": 4800, "таймер на 1,5 часа": 5400}.items():
@@ -111,9 +120,11 @@ class Test(unittest.TestCase):
         self.startfile.assert_called_once()
         saved = {path.suffix: path.read_bytes() for path in (app.DIR / "photos").iterdir()}
         self.assertEqual(saved, {".jpg": b"\xff\xd8\xff data", ".mov": video})
+        self.assertEqual(post("k" * 16, "save", b"\xff\xd8\xff data"), 200)
+        self.startfile.assert_called_once()
         with self.assertRaises(ConnectionError):
-            app.save_media(io.BytesIO(video), len(video) + 1)
-        self.assertEqual(len(list((app.DIR / "photos").iterdir())), 2)
+            app.save_media(io.BytesIO(video), len(video) + 1, True)
+        self.assertEqual(len(list((app.DIR / "photos").iterdir())), 3)
 
 
 if __name__ == "__main__":

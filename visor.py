@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+from ctypes import wintypes
 import winsound
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -59,12 +60,46 @@ KEYS = {
     "громче": (0xAF, 5), "тише": (0xAE, 5), "без звука": (0xAD, 1),
 }
 
+# команда: её номер внутри Chromium (chrome/app/chrome_command_ids.h)
+# shortcut: только браузеры на Chromium, для Firefox понадобятся сочетания клавиш
+TABS = {
+    "закрой вкладку": 34015, "верни вкладку": 34028,
+    "предыдущая вкладка": 34017, "следующая вкладка": 34016,
+    "новая вкладка": 34014, "обнови страницу": 33002,
+}
+BROWSERS = ("chrome.exe", "msedge.exe", "opera.exe", "browser.exe", "brave.exe")
+
 
 def press(*codes):
     for code in codes:
         ctypes.windll.user32.keybd_event(code, 0, 0, 0)
     for code in reversed(codes):
         ctypes.windll.user32.keybd_event(code, 0, 2, 0)
+
+
+def program(window):
+    pid = wintypes.DWORD()
+    ctypes.windll.user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+    process = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+    path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+    ctypes.windll.kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
+    ctypes.windll.kernel32.CloseHandle(process)
+    return os.path.basename(path.value).lower()
+
+
+def browser_window():
+    """Верхнее несвёрнутое окно браузера или None."""
+    user32, windows = ctypes.windll.user32, []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(window, _):  # Windows перечисляет окна сверху вниз
+        if (user32.IsWindowVisible(window) and not user32.IsIconic(window) and user32.GetWindowTextLengthW(window)
+                and program(window) in BROWSERS):
+            windows.append(window)
+        return not windows
+
+    user32.EnumWindows(visit, 0)
+    return windows[0] if windows else None
 
 
 def powershell(script, value):
@@ -117,6 +152,14 @@ def command(text):
         code, times = KEYS[low]
         for _ in range(times):
             press(code)
+        return "Готово"
+    tab = next((name for name in TABS if re.sub(r"\b(?:эту|текущую) ", "", low).startswith(name)), None)
+    if tab:
+        window = browser_window()
+        if not window:
+            return "Не нашёл открытый браузер"
+        # WM_SYSCOMMAND прямо окну: активное окно не меняется, и клавиши не попадут в игру.
+        ctypes.windll.user32.PostMessageW(window, 0x112, TABS[tab], 0)
         return "Готово"
     if low.startswith("таймер"):
         return start_timer(low)
@@ -180,7 +223,7 @@ def media_type(head):
     raise ValueError("это не фото и не видео")
 
 
-def save_media(stream, size):
+def save_media(stream, size, show):
     folder = DIR / "photos"
     folder.mkdir(exist_ok=True)
     part = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}.part"
@@ -200,6 +243,8 @@ def save_media(stream, size):
     if path.suffix in (".mov", ".mp4"):
         return "Видео сохранено на компьютер"
     if path.suffix == ".heic":
+        return "Фото сохранено на компьютер"
+    if not show:
         return "Фото сохранено на компьютер"
     try:
         powershell("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
@@ -241,7 +286,8 @@ form button{width:100%;margin-top:14px;text-align:left}
 <h2>Снять и сохранить на компьютер</h2>
 <label class="shoot">Снять фото<input type="file" accept="image/*" capture="environment"></label>
 <label class="shoot">Снять видео<input type="file" accept="video/*" capture="environment"></label>
-<label class="shoot">Отправить снимок с очков<input type="file" accept="image/*,video/*"></label>
+<label class="shoot">Отправить снимки с очков<input type="file" accept="image/*,video/*" multiple></label>
+<h2>Браузер</h2><div id="tabs" class="grid"></div>
 <h2>Открыть на компьютере</h2><div id="open" class="grid"></div>
 <form><label>Команда<input id="text" autocomplete="off"></label><button>Отправить</button></form>
 <label class="field">Адрес для «Команд»: выдели и скопируй<input id="url" readonly></label>
@@ -250,8 +296,11 @@ const $ = id => document.getElementById(id);
 $("url").value = location.href + "cmd";
 async function send(path, body) {
   $("status").textContent = "Отправляю…";
-  try { $("status").textContent = await (await fetch(path, {method: "POST", body})).text(); }
-  catch { $("status").textContent = "Нет связи с компьютером"; }
+  try {
+    const answer = await fetch(path, {method: "POST", body});
+    $("status").textContent = await answer.text();
+    return answer.ok;
+  } catch { $("status").textContent = "Нет связи с компьютером"; }
 }
 const say = text => send("cmd", JSON.stringify({text}));
 function button(box, label, text) {
@@ -259,14 +308,20 @@ function button(box, label, text) {
   b.textContent = label; b.onclick = () => say(text); $(box).append(b);
 }
 for (const text of ["Пауза", "Без звука", "Назад", "Дальше", "Тише", "Громче"]) button("keys", text, text);
+for (const text of TAB_NAMES) button("tabs", text[0].toUpperCase() + text.slice(1), text);
 for (const name of OPEN_NAMES) button("open", name[0].toUpperCase() + name.slice(1), "Открой " + name);
 document.forms[0].onsubmit = e => { e.preventDefault(); say($("text").value); };
 async function shoot(e) {
-  const file = e.target.files[0];
-  if (!file) return;
+  const files = [...e.target.files];
   scrollTo(0, 0);  // статус вверху страницы
+  let saved = 0;
+  for (const file of files) if (await sendFile(files.length > 1 ? "save" : "photo", file)) saved++;
+  if (files.length > 1) $("status").textContent = `Сохранено на компьютер: ${saved} из ${files.length}`;
+  e.target.value = "";
+}
+async function sendFile(path, file) {
   try {
-    if (file.type.startsWith("video/")) return await send("photo", file);
+    if (file.type.startsWith("video/")) return await send(path, file);
     // Через canvas: HEIC становится JPEG, а поворот снимка применяется сразу.
     const img = new Image();
     img.src = URL.createObjectURL(file);
@@ -276,12 +331,12 @@ async function shoot(e) {
     c.width = img.naturalWidth * k; c.height = img.naturalHeight * k;
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
     URL.revokeObjectURL(img.src);
-    await send("photo", await new Promise(done => c.toBlob(done, "image/jpeg", 0.92)));
+    return await send(path, await new Promise(done => c.toBlob(done, "image/jpeg", 0.92)));
   } catch { $("status").textContent = "Не смог прочитать файл"; }
-  finally { e.target.value = ""; }
 }
 for (const input of document.querySelectorAll(".shoot input")) input.onchange = shoot;
-</script></html>""".replace("OPEN_NAMES", json.dumps(list(OPEN), ensure_ascii=False))
+</script></html>""".replace("OPEN_NAMES", json.dumps(list(OPEN), ensure_ascii=False)).replace(
+    "TAB_NAMES", json.dumps(list(TABS), ensure_ascii=False))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -310,14 +365,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         action = self.route()
-        if action not in ("cmd", "photo"):
+        if action not in ("cmd", "photo", "save"):  # save: сохранить, но не открывать на экране
             return self.reply(404, "Не найдено")
         size = self.headers.get("Content-Length", "")
-        if not size.isdecimal() or int(size) > (MAX_MEDIA if action == "photo" else 20_000):
+        if not size.isdecimal() or int(size) > (20_000 if action == "cmd" else MAX_MEDIA):
             return self.reply(413, "Слишком большой запрос")
         try:
-            if action == "photo":
-                text, answer = "Съёмка", save_media(self.rfile, int(size))
+            if action != "cmd":
+                text, answer = "Съёмка", save_media(self.rfile, int(size), show=action == "photo")
             else:
                 text = str(json.loads(self.rfile.read(int(size)))["text"])
                 answer = command(text)
