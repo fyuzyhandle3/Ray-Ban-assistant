@@ -113,8 +113,11 @@ class Test(unittest.TestCase):
                              "открой телеграм": "https://web.telegram.org"}.items():  # программы нет, есть сайт
             app.command(text)
             self.startfile.assert_called_with(target)
-        for name in ("Google Chrome.lnk", "FACEIT.lnk", "FACEIT AC.lnk"):
+        for name in ("Google Chrome.lnk", "FACEIT.lnk", "FACEIT AC.lnk", "Telegram.lnk"):
             (app.DIR / name).touch()
+        for text in ("открой телеграмм в веб версии", "Открой веб-версию телеграма", "открой веб телеграм", "открой телеграм web"):
+            app.command(text)  # даже когда программа установлена
+            self.startfile.assert_called_with("https://web.telegram.org")
         for text, name in {"открой браузер": "Google Chrome.lnk", "открой Chrome": "Google Chrome.lnk",
                            "открой фейсит": "FACEIT.lnk", "открой в браузере": "Google Chrome.lnk"}.items():
             app.command(text)

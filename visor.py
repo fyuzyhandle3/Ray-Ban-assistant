@@ -122,7 +122,7 @@ SITES = phrases({
     "www.twitch.tv": "твич, twitch",
     "kick.com": "кик, kick",
     "discord.com/app": "дискорд, discord",
-    "web.telegram.org": "телеграм, телеграмм, телегу, telegram",
+    "web.telegram.org": "телеграм, телеграма, телеграмма, телеграмм, телегу, telegram",
     "web.whatsapp.com": "ватсап, вацап, whatsapp",
     "vk.com": "вк, вконтакте, контакт, vk",
     "www.instagram.com": "инстаграм, инстаграмм, инсту, instagram",
@@ -342,6 +342,7 @@ def find_target(name, site):
 
 
 def open_or_search(name):
+    name = re.sub(r"\b(?:в )?(?:веб|web)(?:[- ]?верси\w+)?(?!\w)", "в браузере", name, flags=re.I)
     site = re.search(r"\b(?:в браузере|сайт|вкладку)\b", name, re.I)
     name = re.sub(r"\b(?:в браузере|сайт|(?:новую )?вкладку|на компьютере|на компе|пожалуйста)\b", "", name, flags=re.I)
     name = re.sub(r"^(?:(?:мне|на|в|во|программу|приложение|игру|папку) )+", "", " ".join(name.split()), flags=re.I)
