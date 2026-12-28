@@ -1,4 +1,8 @@
-"""Проверка без реальных действий на ПК. Запуск: py test_raptor.py"""
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["segno==1.6.6"]
+# ///
+"""Проверка без реальных действий на ПК. Запуск: uv run test_visor.py"""
 import json
 import tempfile
 import threading
@@ -8,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
-import raptor as app
+import visor as app
 
 
 class Test(unittest.TestCase):

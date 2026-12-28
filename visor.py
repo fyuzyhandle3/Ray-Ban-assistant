@@ -1,4 +1,8 @@
-"""Голосовой пульт для ПК: очки -> айфон -> Wi-Fi -> этот компьютер. Запуск: py raptor.py"""
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["segno==1.6.6"]
+# ///
+"""Голосовой пульт для ПК: очки -> айфон -> Wi-Fi -> этот компьютер. Запуск: uv run visor.py"""
 import ctypes
 import hmac
 import json
@@ -15,14 +19,17 @@ import tkinter as tk
 import winsound
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import messagebox
 from urllib.parse import quote_plus
+
+import segno
 
 PORT = 8765
 # В собранном .exe __file__ указывает на временную папку, поэтому заметки и ключ храним рядом с .exe.
 DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 ICON = Path(__file__).resolve().parent / "icon.ico"
 MAX_PHOTO = 30_000_000
+BLACK, WHITE, GREY, RED = "#0b0b0b", "#f4f1ec", "#a09c96", "#c8101a"
 
 # Свои сайты, игры и программы добавляй сюда: "что говоришь": "ссылка или путь к файлу"
 OPEN = {
@@ -52,7 +59,7 @@ def press(*codes):
 def powershell(script, value):
     # Значение идёт через переменную среды, чтобы продиктованный текст не выполнился как код.
     subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", "$ErrorActionPreference='Stop';" + script],
-                   env={**os.environ, "RAPTOR": value}, check=True, timeout=20,
+                   env={**os.environ, "VISOR": value}, check=True, timeout=20,
                    creationflags=subprocess.CREATE_NO_WINDOW)
 
 
@@ -119,7 +126,7 @@ def command(text):
             notes.write(f"{time.strftime('%Y-%m-%d %H:%M')}  {rest}\n")
         return "Записал"
     if verb == "напечатай":
-        powershell("Set-Clipboard -Value $env:RAPTOR", rest)
+        powershell("Set-Clipboard -Value $env:VISOR", rest)
         press(0x11, 0x56)  # Ctrl+V
         return "Напечатал"
     return f"Не знаю команду: {text}"
@@ -133,26 +140,41 @@ def save_photo(data):
     path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}.jpg"
     path.write_bytes(data)
     powershell("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
-               "[Windows.Forms.Clipboard]::SetImage([Drawing.Image]::FromFile($env:RAPTOR))", str(path))
+               "[Windows.Forms.Clipboard]::SetImage([Drawing.Image]::FromFile($env:VISOR))", str(path))
     os.startfile(path)
     return "Фото на компьютере, вставляй через Ctrl+V"
 
 
 PAGE = """<!doctype html><html lang="ru"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>RAPTOR</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>VISOR</title>
 <style>
-:root{color-scheme:light dark}
-body{font:18px system-ui;max-width:480px;margin:auto;padding:16px}
-#keys{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-button,input{font:inherit;padding:14px;width:100%;box-sizing:border-box}
-form,label{display:block;margin-top:18px}
+:root{color-scheme:dark}
+*{box-sizing:border-box;border-radius:0}
+body{margin:0 auto;max-width:480px;background:#0b0b0b;color:#f4f1ec;font:18px "Avenir Next",Bahnschrift,sans-serif}
+header{background:#c8101a;padding:max(20px,env(safe-area-inset-top)) 20px 14px}
+h1{margin:0;font:700 76px/.85 "DIN Condensed","Bahnschrift Condensed",Impact,sans-serif}
+#status{margin:10px 0 0}
+#keys{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#383634;border-bottom:1px solid #383634}
+#keys button{background:#0b0b0b;color:inherit;min-height:76px;padding:0 20px;text-align:left}
+#keys button:active{background:#c8101a}
+button,input{font:inherit;border:0;-webkit-appearance:none;appearance:none}
+form,.field{display:block;padding:22px 20px 0}
+label{color:#a09c96}
+input{display:block;width:100%;margin-top:6px;padding:12px 0;background:none;color:#f4f1ec;border-bottom:2px solid #f4f1ec}
+form button,::file-selector-button{font:inherit;background:#c8101a;color:#f4f1ec;border:0;padding:14px 20px}
+form button{width:100%;margin-top:14px;text-align:left}
+#photo{border:0}
+#url{font-size:16px;border-color:#383634}
+:focus-visible{outline:3px solid #f4f1ec;outline-offset:-3px}
 </style>
-<h1>RAPTOR</h1><p id="status" role="status">Связь есть</p>
+<header><h1>VISOR</h1><p id="status" role="status">Связь есть</p></header>
 <div id="keys"></div>
 <form><label>Команда<input id="text" autocomplete="off"></label><button>Отправить</button></form>
-<label>Фото с очков<input id="photo" type="file" accept="image/*"></label>
+<label class="field">Фото с очков<input id="photo" type="file" accept="image/*"></label>
+<label class="field">Адрес для «Команд»: выдели и скопируй<input id="url" readonly></label>
 <script>
 const $ = id => document.getElementById(id);
+$("url").value = location.href + "cmd";
 async function send(path, body) {
   $("status").textContent = "Отправляю…";
   try { $("status").textContent = await (await fetch(path, {method: "POST", body})).text(); }
@@ -256,35 +278,64 @@ def local_ip():
         return probe.getsockname()[0]
 
 
+def draw_qr(parent, url, module):
+    rows = list(segno.make(url, micro=False).matrix_iter(border=4))
+    canvas = tk.Canvas(parent, width=len(rows) * module, height=len(rows) * module, bg="white", highlightthickness=0)
+    for y, row in enumerate(rows):
+        for x, dark in enumerate(row):
+            if dark:
+                canvas.create_rectangle(x * module, y * module, (x + 1) * module, (y + 1) * module,
+                                        fill="black", width=0)
+    return canvas
+
+
 def show_window(server):
     root = tk.Tk()
-    root.title("RAPTOR")
+    root.title("VISOR")
     root.iconbitmap(ICON)
-    root.minsize(560, 380)
-    frame = ttk.Frame(root, padding=16)
-    frame.pack(fill="both", expand=True)
-    frame.columnconfigure(0, weight=1)
-    frame.rowconfigure(5, weight=1)
-
+    root.configure(bg=BLACK)
+    root.option_add("*Font", ("Bahnschrift", 11))
+    px = root.winfo_fpixels("1i") / 96  # масштаб экрана
+    gap = round(24 * px)
     base = f"http://{server.server_address[0]}:{server.server_port}/{server.key}/"
-    for row, (title, url) in enumerate((("Открой на айфоне в Safari", base),
-                                        ("Адрес для приложения «Команды»", base + "cmd"))):
-        ttk.Label(frame, text=title).grid(row=row * 2, column=0, sticky="w")
-        field = ttk.Entry(frame)
+
+    left = tk.Frame(root, bg=RED, padx=gap, pady=gap)
+    left.pack(side="left", fill="y")
+    tk.Label(left, text="VISOR", bg=RED, fg=WHITE, font=("Bahnschrift Condensed", 72, "bold")).pack(anchor="w")
+    tk.Label(left, text="Наведи камеру айфона", bg=RED, fg=WHITE).pack(side="bottom", anchor="w", pady=(gap // 2, 0))
+    draw_qr(left, base, round(7 * px)).pack(side="bottom")
+
+    right = tk.Frame(root, bg=BLACK, padx=gap, pady=gap)
+    right.pack(side="left", fill="both", expand=True)
+    right.columnconfigure(0, weight=1)
+    right.rowconfigure(4, weight=1)
+    for row, (title, url) in enumerate((("Пульт в Safari", base), ("Голос через «Команды»", base + "cmd"))):
+        tk.Label(right, text=title, bg=BLACK, fg=GREY).grid(row=row * 2, column=0, sticky="w")
+        field = tk.Entry(right, width=44, relief="flat", bd=0, fg=WHITE, readonlybackground=BLACK,
+                         highlightthickness=1, highlightbackground=BLACK, highlightcolor=WHITE)
         field.insert(0, url)
         field.configure(state="readonly")
-        field.grid(row=row * 2 + 1, column=0, sticky="ew", pady=(2, 12))
+        field.grid(row=row * 2 + 1, column=0, sticky="ew", pady=(0, gap))
 
         def copy(url=url):
             root.clipboard_clear()
             root.clipboard_append(url)
 
-        ttk.Button(frame, text="Копировать", command=copy).grid(row=row * 2 + 1, column=1, padx=(8, 0), pady=(2, 12))
-    ttk.Label(frame, text="Никому не показывай адреса: с ними можно управлять этим компьютером.").grid(
-        row=4, column=0, columnspan=2, sticky="w")
-    history = tk.Listbox(frame)
-    history.grid(row=5, column=0, columnspan=2, sticky="nsew", pady=(12, 0))
-    history.insert("end", "Жду команды с айфона…")
+        tk.Button(right, text="Копировать", command=copy, relief="flat", bd=0, bg=RED, fg=WHITE, padx=gap // 2,
+                  activebackground=WHITE, activeforeground=BLACK, highlightthickness=0).grid(
+            row=row * 2 + 1, column=1, padx=(gap // 2, 0), pady=(0, gap))
+    history = tk.Listbox(right, bg=BLACK, fg=WHITE, relief="flat", bd=0, activestyle="none", selectbackground=RED,
+                         selectforeground=WHITE, highlightthickness=1, highlightbackground=BLACK, highlightcolor=WHITE)
+    history.grid(row=4, column=0, columnspan=2, sticky="nsew")
+    history.insert("end", "Жду команды с айфона")
+    tk.Label(right, text="Не показывай QR-код и адреса: с ними можно управлять этим компьютером.",
+             bg=BLACK, fg=GREY).grid(row=5, column=0, columnspan=2, sticky="w", pady=(gap // 2, 0))
+
+    root.update()
+    root.minsize(root.winfo_reqwidth(), root.winfo_reqheight())
+    dark = ctypes.c_int(1)  # тёмная рамка окна, атрибут DWMWA_USE_IMMERSIVE_DARK_MODE
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(
+        ctypes.c_void_p(ctypes.windll.user32.GetParent(root.winfo_id())), 20, ctypes.byref(dark), 4)
 
     def poll():  # tkinter можно трогать только из главного потока, поэтому сервер пишет в очередь
         while not server.log.empty():
@@ -302,7 +353,7 @@ def main():
         server = make_server(local_ip(), PORT, load_key())
     except (OSError, ValueError) as error:
         tk.Tk().withdraw()
-        messagebox.showerror("RAPTOR", f"Не удалось запустить. Возможно, программа уже открыта "
+        messagebox.showerror("VISOR", f"Не удалось запустить. Возможно, программа уже открыта "
                                                 f"или нет сети.\n\n{error}")
         return
     threading.Thread(target=server.serve_forever, daemon=True).start()
