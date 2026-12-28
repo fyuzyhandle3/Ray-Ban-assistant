@@ -58,6 +58,19 @@ class Test(unittest.TestCase):
             app.command(text)
         self.startfile.assert_not_called()
 
+    def test_open_site(self):
+        for text, url in {"открой в браузере сайт chess.com": "https://chess.com",
+                          "Открой Chess.com.": "https://chess.com",
+                          "открой сайт chess точка ком": "https://chess.com",
+                          "открой ютуб в браузере": "https://www.youtube.com",
+                          "открой сайт чесс": "https://www.google.com/search?q=" + app.quote_plus("чесс")}.items():
+            app.command(text)
+            self.startfile.assert_called_with(url)
+        self.startfile.reset_mock()
+        for text in ("открой http://chess.com", "открой chess.com/x", r"открой \\chess.com\x", "открой user@chess.com"):
+            app.command(text)
+        self.startfile.assert_not_called()
+
     def test_timer(self):
         for text, seconds in {"таймер на 20 минут": 1200, "таймер на минуту": 60, "таймер на полчаса": 1800,
                               "таймер на 1 час 20 минут": 4800, "таймер на 1,5 часа": 5400}.items():

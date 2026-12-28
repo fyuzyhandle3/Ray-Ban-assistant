@@ -103,6 +103,13 @@ def find_shortcut(name):
     return min(found, key=lambda path: path.stem.casefold() != name, default=None)
 
 
+def site_url(name):
+    """Адрес сайта из продиктованного имени («chess точка ком») или None. Только https и только домен."""
+    name = re.sub(r"\s*(?:\.|\bточка\b)\s*", ".", name.lower())
+    name = re.sub(r"\.ком$", ".com", re.sub(r"\.ру$", ".ru", name))
+    return "https://" + name if re.fullmatch(r"(?:[a-zа-яё0-9-]+\.)+[a-zа-яё]{2,}", name) else None
+
+
 def command(text):
     text = " ".join(text.split()).strip(" .!?")
     low = text.lower()
@@ -136,14 +143,20 @@ def command(text):
             os.startfile("https://www.google.com/search?q=" + quote_plus(rest))
         return "Открыл поиск"
     if verb in ("открой", "включи", "запусти"):
+        name = " ".join(re.sub(r"\b(?:в браузере|сайт)\b", "", rest, flags=re.I).split())
+        if not name:
+            name = "браузер"
         # Прямые пути и ссылки берём только из OPEN, а не из присланного текста.
-        target = OPEN.get(rest.lower(), "")
+        target = OPEN.get(name.lower(), "")
         if "\\" not in target and "://" not in target:
-            target = find_shortcut(target or rest)
+            target = find_shortcut(target or name) or site_url(name)
+        if not target and name != rest:  # просили сайт, но адрес не разобрать: «открой сайт чесс»
+            os.startfile("https://www.google.com/search?q=" + quote_plus(name))
+            return f"Не понял адрес, ищу {name}"
         if not target:
-            return f"Не нашёл на компьютере: {rest}"
+            return f"Не нашёл на компьютере: {name}"
         os.startfile(target)
-        return f"Открываю {rest}"
+        return f"Открываю {name}"
     if verb == "запиши":
         with open(DIR / "notes.txt", "a", encoding="utf-8") as notes:
             notes.write(f"{time.strftime('%Y-%m-%d %H:%M')}  {rest}\n")
