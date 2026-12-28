@@ -1,0 +1,82 @@
+"""Проверка без реальных действий на ПК. Запуск: py test_ochki_pc.py"""
+import json
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest.mock import patch
+
+import ochki_pc as app
+
+
+class Test(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for name in ("press", "powershell", "os.startfile", "subprocess.run", "threading.Timer", "ctypes.windll"):
+            p = patch(f"{app.__name__}.{name}")
+            setattr(self, name.split(".")[-1], p.start())
+            self.addCleanup(p.stop)
+        p = patch.object(app, "DIR", Path(folder.name))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_commands(self):
+        app.command("Громче.")
+        self.assertEqual(self.press.call_count, 5)
+        app.command("Найди на ютубе котики & собаки")
+        self.assertTrue(self.startfile.call_args[0][0].endswith("search_query=" + app.quote_plus("котики & собаки")))
+        app.command("Открой Ютуб")
+        self.startfile.assert_called_with("https://www.youtube.com")
+        app.command("Запиши Купить молоко")
+        self.assertIn("Купить молоко", (app.DIR / "notes.txt").read_text("utf-8"))
+        app.command("Напечатай Привет, Мир")
+        self.assertEqual(self.powershell.call_args[0][1], "Привет, Мир")
+        self.run.assert_not_called()
+        app.command("Выключи компьютер")
+        self.run.assert_called_once()
+        for bad in ("", "выключи", "выключи музыку", "открой сейф"):
+            app.command(bad)
+        self.run.assert_called_once()
+
+    def test_timer(self):
+        for text, seconds in {"таймер на 20 минут": 1200, "таймер на минуту": 60, "таймер на полчаса": 1800,
+                              "таймер на 1 час 20 минут": 4800, "таймер на 1,5 часа": 5400}.items():
+            app.command(text)
+            self.assertEqual(self.Timer.call_args[0][0], seconds, text)
+        self.Timer.reset_mock()
+        for text in ("таймер", "таймер на полтора часа", "таймер на 999 часов"):
+            self.assertIn("Не понял", app.command(text))
+        self.Timer.assert_not_called()
+
+    def test_server(self):
+        server = app.make_server("127.0.0.1", 0, "k" * 16)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def post(key, path, data):
+            url = f"http://127.0.0.1:{server.server_port}/{key}/{path}"
+            try:
+                with urllib.request.urlopen(url, data) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                e.close()
+                return e.code
+
+        body = json.dumps({"text": "пауза"}).encode()
+        self.assertEqual(post("wrong", "cmd", body), 404)
+        self.press.assert_not_called()
+        self.assertEqual(post("k" * 16, "cmd", body), 200)
+        self.press.assert_called_once()
+        self.assertEqual(post("k" * 16, "cmd", b"x" * 20_001), 413)
+        self.assertEqual(post("k" * 16, "photo", b"MZ not a photo"), 500)
+        self.assertFalse((app.DIR / "photos").exists())
+        self.assertEqual(post("k" * 16, "photo", b"\xff\xd8\xff data"), 200)
+        self.assertEqual(len(list((app.DIR / "photos").iterdir())), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

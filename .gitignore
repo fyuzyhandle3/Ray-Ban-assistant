@@ -1,0 +1,9 @@
+# личное: ключ доступа, заметки, фото
+key.txt
+notes.txt
+photos/
+# сборка
+*.exe
+build/
+*.spec
+__pycache__/
