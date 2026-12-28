@@ -3,6 +3,7 @@
 # dependencies = ["segno==1.6.6"]
 # ///
 """Проверка без реальных действий на ПК. Запуск: uv run test_visor.py"""
+import io
 import json
 import tempfile
 import threading
@@ -23,9 +24,10 @@ class Test(unittest.TestCase):
             p = patch(f"{app.__name__}.{name}")
             setattr(self, name.split(".")[-1], p.start())
             self.addCleanup(p.stop)
-        p = patch.object(app, "DIR", Path(folder.name))
-        p.start()
-        self.addCleanup(p.stop)
+        for name, value in {"DIR": Path(folder.name), "SHORTCUTS": [(Path(folder.name), "*")]}.items():
+            p = patch.object(app, name, value)
+            p.start()
+            self.addCleanup(p.stop)
 
     def test_commands(self):
         app.command("Громче.")
@@ -44,6 +46,17 @@ class Test(unittest.TestCase):
         for bad in ("", "выключи", "выключи музыку", "открой сейф"):
             app.command(bad)
         self.run.assert_called_once()
+
+    def test_open_shortcut(self):
+        for name in ("Steam Support.url", "Steam.lnk", "FACEIT AC.lnk", "Uninstall Zoom.lnk", "Dota 2.txt"):
+            (app.DIR / name).touch()
+        for text, name in {"Открой стим": "Steam.lnk", "запусти steam": "Steam.lnk", "Открой faceit": "FACEIT AC.lnk"}.items():
+            app.command(text)
+            self.startfile.assert_called_with(app.DIR / name)
+        self.startfile.reset_mock()
+        for text in ("Открой доту", "Открой zoom", r"Открой C:\Windows\notepad.exe", "Открой file://x"):
+            app.command(text)
+        self.startfile.assert_not_called()
 
     def test_timer(self):
         for text, seconds in {"таймер на 20 минут": 1200, "таймер на минуту": 60, "таймер на полчаса": 1800,
@@ -77,9 +90,17 @@ class Test(unittest.TestCase):
         self.press.assert_called_once()
         self.assertEqual(post("k" * 16, "cmd", b"x" * 20_001), 413)
         self.assertEqual(post("k" * 16, "photo", b"MZ not a photo"), 500)
-        self.assertFalse((app.DIR / "photos").exists())
+        self.assertEqual(list((app.DIR / "photos").iterdir()), [])
         self.assertEqual(post("k" * 16, "photo", b"\xff\xd8\xff data"), 200)
-        self.assertEqual(len(list((app.DIR / "photos").iterdir())), 1)
+        self.startfile.assert_called_once()
+        video = b"\0\0\0\x14ftypqt  " + b"v" * 3_000_000
+        self.assertEqual(post("k" * 16, "photo", video), 200)
+        self.startfile.assert_called_once()
+        saved = {path.suffix: path.read_bytes() for path in (app.DIR / "photos").iterdir()}
+        self.assertEqual(saved, {".jpg": b"\xff\xd8\xff data", ".mov": video})
+        with self.assertRaises(ConnectionError):
+            app.save_media(io.BytesIO(video), len(video) + 1)
+        self.assertEqual(len(list((app.DIR / "photos").iterdir())), 2)
 
 
 if __name__ == "__main__":

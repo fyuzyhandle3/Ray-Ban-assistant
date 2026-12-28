@@ -28,18 +28,29 @@ PORT = 8765
 # В собранном .exe __file__ указывает на временную папку, поэтому заметки и ключ храним рядом с .exe.
 DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 ICON = Path(__file__).resolve().parent / "visor.ico"
-MAX_PHOTO = 30_000_000
+MAX_MEDIA = 2_000_000_000  # видео
 BLACK, WHITE, GREY, RED = "#0b0b0b", "#f4f1ec", "#a09c96", "#c8101a"
 
-# Свои сайты, игры и программы добавляй сюда: "что говоришь": "ссылка или путь к файлу"
+# Кнопки «Открыть» и слова для голоса. "что говоришь": "ссылка, путь или имя ярлыка из меню «Пуск» или с рабочего стола"
 OPEN = {
     "ютуб": "https://www.youtube.com",
     "музыку": "https://music.youtube.com",
+    "браузер": "Google Chrome",
+    "дискорд": "Discord",
+    "стим": "Steam",
+    "контру": "Counter-Strike 2",
+    "доту": "Dota 2",
+    "валорант": "VALORANT",
+    "фортнайт": "Fortnite",
+    "роблокс": "Roblox Player",
     "почту": "https://mail.google.com",
-    "дискорд": "discord://",
-    "стим": "steam://open/main",
-    "калькулятор": "calc.exe",
+    "фото": str(DIR / "photos"),
 }
+START_MENU = r"Microsoft\Windows\Start Menu"
+SHORTCUTS = [  # (папка, шаблон): рабочий стол без вложенных папок, меню «Пуск» целиком
+    (Path.home() / "Desktop", "*"), (Path(os.environ["PUBLIC"]) / "Desktop", "*"),
+    (Path(os.environ["APPDATA"]) / START_MENU, "**/*"), (Path(os.environ["PROGRAMDATA"]) / START_MENU, "**/*"),
+]
 
 # слово: (код клавиши Windows, сколько раз нажать)
 KEYS = {
@@ -84,6 +95,14 @@ def start_timer(text):
     return f"Таймер на {seconds / 60:g} мин" if seconds >= 60 else f"Таймер на {seconds:g} сек"
 
 
+def find_shortcut(name):
+    """Ярлык с таким именем, а если его нет, то первый, чьё имя с этого начинается."""
+    name = name.casefold()
+    found = [path for folder, pattern in SHORTCUTS for path in folder.glob(pattern)
+             if path.suffix.lower() in (".lnk", ".url") and path.stem.casefold().startswith(name)]
+    return min(found, key=lambda path: path.stem.casefold() != name, default=None)
+
+
 def command(text):
     text = " ".join(text.split()).strip(" .!?")
     low = text.lower()
@@ -117,9 +136,13 @@ def command(text):
             os.startfile("https://www.google.com/search?q=" + quote_plus(rest))
         return "Открыл поиск"
     if verb in ("открой", "включи", "запусти"):
-        if rest.lower() not in OPEN:
-            return f"Не знаю, как открыть: {rest}"
-        os.startfile(OPEN[rest.lower()])
+        # Прямые пути и ссылки берём только из OPEN, а не из присланного текста.
+        target = OPEN.get(rest.lower(), "")
+        if "\\" not in target and "://" not in target:
+            target = find_shortcut(target or rest)
+        if not target:
+            return f"Не нашёл на компьютере: {rest}"
+        os.startfile(target)
         return f"Открываю {rest}"
     if verb == "запиши":
         with open(DIR / "notes.txt", "a", encoding="utf-8") as notes:
@@ -132,17 +155,46 @@ def command(text):
     return f"Не знаю команду: {text}"
 
 
-def save_photo(data):
-    if not data.startswith(b"\xff\xd8\xff"):
-        raise ValueError("это не JPEG")
+def media_type(head):
+    if head.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if head.startswith(b"\x89PNG"):
+        return ".png"
+    if head[4:8] == b"ftyp":
+        if head[8:12] in (b"heic", b"heix", b"mif1", b"msf1"):
+            return ".heic"
+        return ".mov" if head[8:12] == b"qt  " else ".mp4"
+    raise ValueError("это не фото и не видео")
+
+
+def save_media(stream, size):
     folder = DIR / "photos"
     folder.mkdir(exist_ok=True)
-    path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}.jpg"
-    path.write_bytes(data)
-    powershell("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
-               "[Windows.Forms.Clipboard]::SetImage([Drawing.Image]::FromFile($env:VISOR))", str(path))
-    os.startfile(path)
-    return "Фото на компьютере, вставляй через Ctrl+V"
+    part = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}.part"
+    try:
+        with open(part, "wb") as out:
+            while size:
+                chunk = stream.read(min(size, 1 << 20))
+                if not chunk:
+                    raise ConnectionError("передача оборвалась")
+                out.write(chunk)
+                size -= len(chunk)
+        with open(part, "rb") as saved:
+            path = part.with_suffix(media_type(saved.read(12)))
+        part.rename(path)
+    finally:
+        part.unlink(missing_ok=True)
+    if path.suffix in (".mov", ".mp4"):
+        return "Видео сохранено на компьютер"
+    if path.suffix == ".heic":
+        return "Фото сохранено на компьютер"
+    try:
+        powershell("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
+                   "[Windows.Forms.Clipboard]::SetImage([Drawing.Image]::FromFile($env:VISOR))", str(path))
+        os.startfile(path)
+    except (OSError, subprocess.SubprocessError):  # снимок уже на диске, поэтому это не провал
+        return "Фото сохранено на компьютер, но не скопировалось"
+    return "Фото сохранено на компьютер, вставляй через Ctrl+V"
 
 
 PAGE = """<!doctype html><html lang="ru"><meta charset="utf-8">
@@ -154,23 +206,31 @@ body{margin:0 auto;max-width:480px;background:#0b0b0b;color:#f4f1ec;font:18px "A
 header{background:#c8101a;padding:max(20px,env(safe-area-inset-top)) 20px 14px}
 h1{margin:0;font:700 76px/.85 "DIN Condensed","Bahnschrift Condensed",Impact,sans-serif}
 #status{margin:10px 0 0}
-#keys{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#383634;border-bottom:1px solid #383634}
-#keys button{background:#0b0b0b;color:inherit;min-height:76px;padding:0 20px;text-align:left}
-#keys button:active{background:#c8101a}
+h2{margin:0;padding:24px 20px 10px;font-size:18px;font-weight:400;color:#a09c96}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#383634;border:solid #383634;border-width:1px 0}
+#keys{border-top:0}
+.grid button{background:#0b0b0b;color:inherit;min-height:76px;padding:0 20px;text-align:left}
+.grid button:active{background:#c8101a}
+.shoot{position:relative;display:block;margin:0 20px 10px;padding:18px 20px;background:#c8101a;color:#f4f1ec}
+.shoot input{position:absolute;inset:0;height:100%;margin:0;opacity:0}
+.shoot:focus-within{outline:3px solid #f4f1ec;outline-offset:-3px}
 button,input{font:inherit;border:0;-webkit-appearance:none;appearance:none}
 form,.field{display:block;padding:22px 20px 0}
 label{color:#a09c96}
 input{display:block;width:100%;margin-top:6px;padding:12px 0;background:none;color:#f4f1ec;border-bottom:2px solid #f4f1ec}
-form button,::file-selector-button{font:inherit;background:#c8101a;color:#f4f1ec;border:0;padding:14px 20px}
+form button{font:inherit;background:#c8101a;color:#f4f1ec;border:0;padding:14px 20px}
 form button{width:100%;margin-top:14px;text-align:left}
-#photo{border:0}
 #url{font-size:16px;border-color:#383634}
 :focus-visible{outline:3px solid #f4f1ec;outline-offset:-3px}
 </style>
 <header><h1>VISOR</h1><p id="status" role="status">Связь есть</p></header>
-<div id="keys"></div>
+<div id="keys" class="grid"></div>
+<h2>Снять и сохранить на компьютер</h2>
+<label class="shoot">Снять фото<input type="file" accept="image/*" capture="environment"></label>
+<label class="shoot">Снять видео<input type="file" accept="video/*" capture="environment"></label>
+<label class="shoot">Отправить снимок с очков<input type="file" accept="image/*,video/*"></label>
+<h2>Открыть на компьютере</h2><div id="open" class="grid"></div>
 <form><label>Команда<input id="text" autocomplete="off"></label><button>Отправить</button></form>
-<label class="field">Фото с очков<input id="photo" type="file" accept="image/*"></label>
 <label class="field">Адрес для «Команд»: выдели и скопируй<input id="url" readonly></label>
 <script>
 const $ = id => document.getElementById(id);
@@ -181,15 +241,19 @@ async function send(path, body) {
   catch { $("status").textContent = "Нет связи с компьютером"; }
 }
 const say = text => send("cmd", JSON.stringify({text}));
-for (const text of ["Пауза", "Дальше", "Громче", "Тише", "Без звука", "Заблокируй"]) {
+function button(box, label, text) {
   const b = document.createElement("button");
-  b.textContent = text; b.onclick = () => say(text); $("keys").append(b);
+  b.textContent = label; b.onclick = () => say(text); $(box).append(b);
 }
+for (const text of ["Пауза", "Без звука", "Назад", "Дальше", "Тише", "Громче"]) button("keys", text, text);
+for (const name of OPEN_NAMES) button("open", name[0].toUpperCase() + name.slice(1), "Открой " + name);
 document.forms[0].onsubmit = e => { e.preventDefault(); say($("text").value); };
-$("photo").onchange = async e => {
+async function shoot(e) {
   const file = e.target.files[0];
   if (!file) return;
+  scrollTo(0, 0);  // статус вверху страницы
   try {
+    if (file.type.startsWith("video/")) return await send("photo", file);
     // Через canvas: HEIC становится JPEG, а поворот снимка применяется сразу.
     const img = new Image();
     img.src = URL.createObjectURL(file);
@@ -200,10 +264,11 @@ $("photo").onchange = async e => {
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
     URL.revokeObjectURL(img.src);
     await send("photo", await new Promise(done => c.toBlob(done, "image/jpeg", 0.92)));
-  } catch { $("status").textContent = "Не смог прочитать фото"; }
-  e.target.value = "";
-};
-</script></html>"""
+  } catch { $("status").textContent = "Не смог прочитать файл"; }
+  finally { e.target.value = ""; }
+}
+for (const input of document.querySelectorAll(".shoot input")) input.onchange = shoot;
+</script></html>""".replace("OPEN_NAMES", json.dumps(list(OPEN), ensure_ascii=False))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -235,12 +300,14 @@ class Handler(BaseHTTPRequestHandler):
         if action not in ("cmd", "photo"):
             return self.reply(404, "Не найдено")
         size = self.headers.get("Content-Length", "")
-        if not size.isdecimal() or int(size) > (MAX_PHOTO if action == "photo" else 20_000):
+        if not size.isdecimal() or int(size) > (MAX_MEDIA if action == "photo" else 20_000):
             return self.reply(413, "Слишком большой запрос")
-        data = self.rfile.read(int(size))
         try:
-            text = "Фото" if action == "photo" else str(json.loads(data)["text"])
-            answer = save_photo(data) if action == "photo" else command(text)
+            if action == "photo":
+                text, answer = "Съёмка", save_media(self.rfile, int(size))
+            else:
+                text = str(json.loads(self.rfile.read(int(size)))["text"])
+                answer = command(text)
         except Exception as error:
             self.server.log.put(f"Ошибка: {error!r}")
             return self.reply(500, "Не получилось, подробности в окне на компьютере")
@@ -350,6 +417,7 @@ def show_window(server):
 def main():
     ctypes.windll.shcore.SetProcessDpiAwareness(1)  # чёткий текст на экранах с масштабом
     try:
+        (DIR / "photos").mkdir(exist_ok=True)
         server = make_server(local_ip(), PORT, load_key())
     except (OSError, ValueError) as error:
         tk.Tk().withdraw()
