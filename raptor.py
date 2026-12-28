@@ -1,4 +1,4 @@
-"""Голосовой пульт для ПК: очки -> айфон -> Wi-Fi -> этот компьютер. Запуск: py ochki_pc.py"""
+"""Голосовой пульт для ПК: очки -> айфон -> Wi-Fi -> этот компьютер. Запуск: py raptor.py"""
 import ctypes
 import hmac
 import json
@@ -52,7 +52,7 @@ def press(*codes):
 def powershell(script, value):
     # Значение идёт через переменную среды, чтобы продиктованный текст не выполнился как код.
     subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", "$ErrorActionPreference='Stop';" + script],
-                   env={**os.environ, "OCHKI": value}, check=True, timeout=20,
+                   env={**os.environ, "RAPTOR": value}, check=True, timeout=20,
                    creationflags=subprocess.CREATE_NO_WINDOW)
 
 
@@ -119,7 +119,7 @@ def command(text):
             notes.write(f"{time.strftime('%Y-%m-%d %H:%M')}  {rest}\n")
         return "Записал"
     if verb == "напечатай":
-        powershell("Set-Clipboard -Value $env:OCHKI", rest)
+        powershell("Set-Clipboard -Value $env:RAPTOR", rest)
         press(0x11, 0x56)  # Ctrl+V
         return "Напечатал"
     return f"Не знаю команду: {text}"
@@ -133,13 +133,13 @@ def save_photo(data):
     path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}.jpg"
     path.write_bytes(data)
     powershell("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
-               "[Windows.Forms.Clipboard]::SetImage([Drawing.Image]::FromFile($env:OCHKI))", str(path))
+               "[Windows.Forms.Clipboard]::SetImage([Drawing.Image]::FromFile($env:RAPTOR))", str(path))
     os.startfile(path)
     return "Фото на компьютере, вставляй через Ctrl+V"
 
 
 PAGE = """<!doctype html><html lang="ru"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Пульт</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>RAPTOR</title>
 <style>
 :root{color-scheme:light dark}
 body{font:18px system-ui;max-width:480px;margin:auto;padding:16px}
@@ -147,7 +147,7 @@ body{font:18px system-ui;max-width:480px;margin:auto;padding:16px}
 button,input{font:inherit;padding:14px;width:100%;box-sizing:border-box}
 form,label{display:block;margin-top:18px}
 </style>
-<h1>Пульт</h1><p id="status" role="status">Связь есть</p>
+<h1>RAPTOR</h1><p id="status" role="status">Связь есть</p>
 <div id="keys"></div>
 <form><label>Команда<input id="text" autocomplete="off"></label><button>Отправить</button></form>
 <label>Фото с очков<input id="photo" type="file" accept="image/*"></label>
@@ -258,7 +258,7 @@ def local_ip():
 
 def show_window(server):
     root = tk.Tk()
-    root.title("Пульт для очков")
+    root.title("RAPTOR")
     root.iconbitmap(ICON)
     root.minsize(560, 380)
     frame = ttk.Frame(root, padding=16)
@@ -302,7 +302,7 @@ def main():
         server = make_server(local_ip(), PORT, load_key())
     except (OSError, ValueError) as error:
         tk.Tk().withdraw()
-        messagebox.showerror("Пульт для очков", f"Не удалось запустить. Возможно, программа уже открыта "
+        messagebox.showerror("RAPTOR", f"Не удалось запустить. Возможно, программа уже открыта "
                                                 f"или нет сети.\n\n{error}")
         return
     threading.Thread(target=server.serve_forever, daemon=True).start()

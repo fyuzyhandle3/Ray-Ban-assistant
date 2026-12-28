@@ -1,4 +1,4 @@
-"""Проверка без реальных действий на ПК. Запуск: py test_ochki_pc.py"""
+"""Проверка без реальных действий на ПК. Запуск: py test_raptor.py"""
 import json
 import tempfile
 import threading
@@ -8,7 +8,7 @@ import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
-import ochki_pc as app
+import raptor as app
 
 
 class Test(unittest.TestCase):
