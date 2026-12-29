@@ -143,6 +143,13 @@ class Test(unittest.TestCase):
         self.assertIn("Нет", app.command("закрой окно"))
         self.windll.user32.PostMessageW.assert_not_called()
 
+    def test_skip_ad(self):
+        self.browser_window.return_value = 42
+        self.assertEqual(app.command("Пропусти рекламу."), "Пропустил")
+        self.powershell.assert_called_once_with(app.SKIP_AD, "42")
+        self.powershell.side_effect = app.subprocess.CalledProcessError(3, "powershell")
+        self.assertIn("нет", app.command("пропусти рекламу"))
+
     def test_volume(self):
         app.command("громкость на 30%")
         self.assertEqual([call[0][0] for call in self.press.call_args_list], [0xAE] * 50 + [0xAF] * 15)

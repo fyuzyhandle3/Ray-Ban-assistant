@@ -290,6 +290,36 @@ def powershell(script, value):
                    creationflags=subprocess.CREATE_NO_WINDOW)
 
 
+# Кнопку ищем по классу из вёрстки YouTube, поэтому язык сайта не важен. Ждём её до 8 секунд: она появляется не сразу.
+SKIP_AD = """
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+$window = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$env:VISOR)
+$buttons = New-Object Windows.Automation.PropertyCondition(
+    [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+$end = (Get-Date).AddSeconds(8)
+do {
+    foreach ($button in $window.FindAll('Descendants', $buttons)) {
+        if ($button.Current.ClassName -match 'ytp-(skip-ad|ad-skip)-button') {
+            $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            exit 0
+        }
+    }
+    Start-Sleep -Milliseconds 300
+} while ((Get-Date) -lt $end)
+exit 3
+"""
+
+
+def skip_ad(window):
+    try:
+        powershell(SKIP_AD, str(window))
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 3:
+            raise
+        return "Кнопки «Пропустить» нет: рекламы нет или её нельзя пропустить"
+    return "Пропустил"
+
+
 def ring():
     for _ in range(3):
         winsound.Beep(1000, 400)
@@ -377,6 +407,9 @@ def command(text):
         # WM_SYSCOMMAND прямо окну: активное окно не меняется, и клавиши не попадут в игру.
         ctypes.windll.user32.PostMessageW(window, 0x112, action, 0)
         return "Готово"
+    if said in ("пропусти рекламу", "пропустить рекламу", "пропусти", "скипни рекламу", "скипни", "убери рекламу"):
+        window = browser_window()
+        return skip_ad(window) if window else "Не нашёл открытый браузер"
     volume = re.fullmatch(r"(?:сделай |поставь )?громкость (?:на )?(\d{1,3})(?: ?%| процент\w*)?", said)
     if volume:  # одно нажатие меняет громкость на 2%
         level = min(int(volume[1]), 100)
