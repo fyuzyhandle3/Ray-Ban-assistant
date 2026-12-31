@@ -39,17 +39,38 @@ def phrases(table):
     return {phrase: action for action, line in table.items() for phrase in line.split(", ")}
 
 
-# Разделы страницы на телефоне. Остальные команды находит поиск, в нём есть всё
+# Кнопки на телефоне. раздел: {группа: "подпись=команда"}. Остальные команды находит поиск, в нём есть всё
 PANELS = {
-    "Видео": "пауза, пропусти рекламу, назад на 10 секунд, вперед на 10 секунд, во весь экран, обратно, "
-             "тише, громче, субтитры, следующее видео, без звука, режим кино".split(", "),
-    "Окна": "сверни все, верни окна, сверни окно, разверни окно, на второй монитор, на главный монитор, "
-            "другое окно, скриншот".split(", "),
-    "Браузер": "предыдущая вкладка, следующая вкладка, закрой вкладку, верни вкладку, новая вкладка, обнови страницу, "
-               "листай вверх, листай вниз, уменьши, увеличь, вернись назад, история".split(", "),
-    "Открыть": ["открой " + name for name in "ютуб, музыку, браузер, проводник, дискорд, стим, фейсит, chess.com, контру, доту, "
-                "валорант, фортнайт, роблокс, почту, загрузки, фото".split(", ")] + ["игровой режим"],
+    "Пульт": {  # порядок важен: по нему страница раскладывает кнопки разного размера
+        "": "−10 сек=назад на 10 секунд, Пауза=пауза, +10 сек=вперед на 10 секунд, Тише=тише, Без звука=без звука, "
+            "Громче=громче, Пропустить рекламу=пропусти рекламу, Во весь экран=во весь экран, Обратно=обратно, "
+            "Субтитры=субтитры, Следующее видео=следующее видео",
+    },
+    "Окна": {
+        "Активное окно": "Свернуть=сверни окно, Развернуть=разверни окно, Другое окно=другое окно",
+        "Перенести окно": "На второй монитор=на второй монитор, На главный монитор=на главный монитор",
+        "Все окна": "Свернуть все=сверни все, Вернуть все=верни окна, Скриншот=скриншот",
+    },
+    "Браузер": {
+        "Вкладки": "Предыдущая=предыдущая вкладка, Новая=новая вкладка, Следующая=следующая вкладка, "
+                   "Закрыть=закрой вкладку, Вернуть=верни вкладку, Инкогнито=инкогнито",
+        "Страница": "Назад=вернись назад, Обновить=обнови страницу, Вперёд=страница вперед, Вверх=листай вверх, "
+                    "Вниз=листай вниз, История=история, Мельче=уменьши, Крупнее=увеличь, Закладки=закладки",
+    },
+    "Открыть": {
+        "Режимы": "Кино=режим кино, Игры=игровой режим",
+        "Сайты": "Ютуб=открой ютуб, Музыка=открой музыку, Chess.com=открой chess.com, Твич=открой твич, "
+                 "Телеграм=открой телеграм, Почта=открой почту",
+        "Программы": "Браузер=открой браузер, Дискорд=открой дискорд, Стим=открой стим, Фейсит=открой фейсит, "
+                     "Блокнот=открой блокнот, Калькулятор=открой калькулятор",
+        "Игры": "Контра=открой контру, Дота=открой доту, Валорант=открой валорант, Фортнайт=открой фортнайт, "
+                "Роблокс=открой роблокс, ГТА=открой гта",
+        "Компьютер": "Проводник=открой проводник, Загрузки=открой загрузки, Снимки=открой фото, "
+                     "Настройки=открой настройки, Диспетчер=открой диспетчер задач, Корзина=открой корзину",
+    },
 }
+PANELS = {title: {group: [item.split("=") for item in line.split(", ")] for group, line in groups.items()}
+          for title, groups in PANELS.items()}
 
 # "имя ярлыка, программа .exe, путь или адрес Windows": "что говоришь"
 APPS = phrases({
@@ -860,13 +881,25 @@ form{display:flex}
 #text{flex:1;min-width:0;padding:11px 16px;background:#1b1a19;color:#f4f1ec}
 #text::placeholder{color:#a09c96;opacity:1}
 form button{padding:0 16px;background:#c8101a;color:#f4f1ec}
-h2{margin:0;padding:24px 16px 10px;font-size:18px;font-weight:400;color:#a09c96}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#383634;border-bottom:1px solid #383634}
-.grid button{background:#0b0b0b;color:inherit;min-height:76px;padding:0 16px;text-align:left}
-.grid button:active{background:#c8101a}
-.grid button:last-child:nth-child(odd){grid-column:1/-1}
+h2{margin:0;padding:16px 16px 7px;font-size:15px;font-weight:400;color:#a09c96}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:#383634;border:solid #383634;border-width:1px 0}
+.grid button{grid-column:span 2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:80px;padding:6px 4px;background:#0b0b0b;color:#f4f1ec;font-size:15px;line-height:1.15;text-align:center}
+.grid button:active{background:#c8101a;color:#f4f1ec}
+.grid.two button{grid-column:span 3}
+.names button{min-height:54px;font-size:16px}
+.names svg{display:none}
+#results button{grid-column:span 3;min-height:60px;font-size:17px}
+svg{width:26px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-width:2}
+.remote{border-top:0}
+.remote button:nth-child(-n+3){min-height:104px}
+.remote button:nth-child(2){background:#c8101a;font-size:18px}
+.remote button:nth-child(2):active{background:#f4f1ec;color:#0b0b0b}
+.remote button:nth-child(2) svg{width:40px;height:40px}
+.remote button:nth-child(7){grid-column:span 6;flex-direction:row;gap:12px;min-height:60px;background:#f4f1ec;color:#0b0b0b;font-size:18px}
+.remote button:nth-child(n+8){grid-column:span 3;min-height:74px}
 nav{position:fixed;bottom:0;left:0;right:0;max-width:480px;margin:0 auto;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#0b0b0b;border-top:1px solid #383634;padding-bottom:env(safe-area-inset-bottom)}
-nav button{min-height:60px;padding:0;background:none;color:#f4f1ec;font-size:15px}
+nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:60px;padding:0;background:none;color:#f4f1ec;font-size:14px}
+nav svg{width:22px;height:22px}
 nav [aria-current=true]{background:#c8101a}
 .shoot{position:relative;display:block;margin:0 16px 10px;padding:22px 16px;background:#c8101a}
 .shoot input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}
@@ -901,19 +934,62 @@ async function send(path, body) {
   } catch { $("status").textContent = "Нет связи с компьютером"; }
 }
 const say = text => send("cmd", JSON.stringify({text}));
-function button(text) {
-  const b = document.createElement("button"), label = text.replace(/^открой /, "");
-  b.textContent = label[0].toUpperCase() + label.slice(1);
-  b.onclick = () => say(text);
+const SPEAKER = "M4 9v6h4l5 4V5L8 9z", SCREEN = "M3 4h18v12H3zM8 20h8M12 16v4", LENS = "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-5-5M8 10.5h5";
+const CAMERA = "M3 7h4l2-3h6l2 3h4v13H3zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z", CIRCLE = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", TWO = "M3 8h12v12H3zM8 8V4h13v12h-6";
+const ICONS = {  // контуры 24×24
+  "пауза": "M4 5v14l9-7zM16 5v14M20 5v14", "назад на 10 секунд": "M12 6l-8 6 8 6zM20 6l-8 6 8 6z", "вперед на 10 секунд": "M4 6l8 6-8 6zM12 6l8 6-8 6z",
+  "тише": SPEAKER + "M16 12h6", "громче": SPEAKER + "M16 12h6M19 9v6", "без звука": SPEAKER + "M17 9l5 6M22 9l-5 6",
+  "пропусти рекламу": "M5 5l11 7-11 7zM19 5v14", "во весь экран": "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5", "обратно": "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5",
+  "субтитры": "M3 5h18v14H3zM7 14h4M14 14h3", "следующее видео": "M3 6l7 6-7 6zM11 6l7 6-7 6zM21 6v12",
+  "сверни окно": "M5 19h14", "разверни окно": "M4 4h16v16H4zM4 8h16", "другое окно": TWO,
+  "на второй монитор": SCREEN + "M10 8c0-2 4-2 4 0 0 1.5-4 3-4 5h4.5", "на главный монитор": SCREEN + "M10.5 8l2-1.5V13",
+  "сверни все": "M5 20h14M12 4v11M7 10l5 5 5-5", "верни окна": "M5 20h14M12 15V4M7 9l5-5 5 5", "скриншот": CAMERA,
+  "предыдущая вкладка": "M15 5l-7 7 7 7", "следующая вкладка": "M9 5l7 7-7 7", "новая вкладка": "M12 5v14M5 12h14", "закрой вкладку": "M6 6l12 12M18 6L6 18",
+  "верни вкладку": "M4 9h11a5 5 0 0 1 0 10H8M8 4L3 9l5 5", "инкогнито": "M3 11h18M6 11l2-6h8l2 6M7 14a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM17 14a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+  "вернись назад": "M20 12H4M11 5l-7 7 7 7", "страница вперед": "M4 12h16M13 5l7 7-7 7", "обнови страницу": "M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5",
+  "листай вверх": "M12 20V4M5 11l7-7 7 7", "листай вниз": "M12 4v16M5 13l7 7 7-7", "история": CIRCLE + "M12 7v5l4 2",
+  "уменьши": LENS, "увеличь": LENS + "M10.5 8v5", "закладки": "M6 3h12v18l-6-4-6 4z",
+  "Пульт": "M7 2h10v20H7zM12 6v3M10 13h4M10 17h4", "Окна": TWO, "Браузер": CIRCLE + "M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18",
+  "Открыть": "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", "Фото": CAMERA,
+};
+function face(b, label, icon) {
+  if (ICONS[icon]) b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[icon]}"/></svg>`;
+  b.append(label);
   return b;
 }
-const sections = {};
-for (const [title, texts] of Object.entries(PANELS)) {
-  const section = document.createElement("section"), grid = document.createElement("div");
-  grid.className = "grid"; grid.append(...texts.map(button)); section.append(grid);
-  document.querySelector("main").append(section);
-  sections[title] = section;
+function full(text) {  // [подпись, команда], подпись понятна и без названия группы
+  const label = text.replace(/^открой /, "");
+  return [label[0].toUpperCase() + label.slice(1), text];
 }
+const recent = JSON.parse(localStorage.recent || "[]"), remote = Object.values(PANELS)[0][""].map(([, text]) => text);
+function button([label, text]) {
+  const b = face(document.createElement("button"), label, text);
+  b.setAttribute("aria-label", label + ": " + text);
+  b.onclick = () => {
+    say(text);
+    if (remote.includes(text)) return;
+    const old = recent.indexOf(text);
+    if (old >= 0) recent.splice(old, 1);
+    recent.unshift(text); recent.splice(3);
+    localStorage.recent = JSON.stringify(recent);
+  };
+  return b;
+}
+function group(section, title, items) {
+  const grid = document.createElement("div"), h = document.createElement("h2");
+  grid.className = "grid" + (items.length % 3 ? " two" : "") + (items.some(([, text]) => ICONS[text]) ? "" : " names");
+  h.textContent = title;
+  grid.append(...items.map(button)); section.append(...title ? [h, grid] : [grid]);
+  return grid;
+}
+const sections = {};
+for (const [title, groups] of Object.entries(PANELS)) {
+  const section = sections[title] = document.createElement("section");
+  for (const [name, items] of Object.entries(groups)) group(section, name, items);
+  document.querySelector("main").append(section);
+}
+const home = Object.values(sections)[0], last = document.createElement("div");
+home.firstChild.className = "grid remote"; home.append(last);
 sections["Фото"] = $("photo");
 let current = localStorage.panel in sections ? localStorage.panel : Object.keys(sections)[0];
 function show() {
@@ -921,14 +997,15 @@ function show() {
   results.hidden = !words.length;
   for (const title in sections) sections[title].hidden = words.length > 0 || title !== current;
   for (const b of nav.children) b.setAttribute("aria-current", b.textContent === current);
+  last.replaceChildren();
+  if (recent.length) group(last, "Недавние", recent.map(full)).className = "grid names";
   if (!words.length) return;
   const found = CATALOG.filter(([text, names]) => words.every(word => (text + " " + names).includes(word)));
   $("found").textContent = found.length ? "Найдено: " + found.length : "Кнопки нет. Нажми «Отправить», компьютер попробует понять сам";
-  results.querySelector(".grid").replaceChildren(...found.map(([text]) => button(text)));
+  results.querySelector(".grid").replaceChildren(...found.map(([text]) => button(full(text))));
 }
 for (const title in sections) {
-  const b = document.createElement("button");
-  b.textContent = title;
+  const b = face(document.createElement("button"), title, title);
   b.onclick = () => { localStorage.panel = current = title; search.value = ""; show(); scrollTo(0, 0); };
   nav.append(b);
 }
@@ -1099,8 +1176,9 @@ def show_window(server):
     commands = tk.Listbox(side, width=32, bg=BLACK, fg=WHITE, relief="flat", bd=0, activestyle="none", selectbackground=RED,
                           selectforeground=WHITE, highlightthickness=1, highlightbackground=BLACK, highlightcolor=WHITE)
     commands.pack(fill="both", expand=True)
-    shown = sum(PANELS.values(), [])
-    for title, texts in {**PANELS, "Ещё": [text for text, _ in catalog() if text not in shown]}.items():
+    panels = {title: [text for items in groups.values() for _, text in items] for title, groups in PANELS.items()}
+    shown = sum(panels.values(), [])
+    for title, texts in {**panels, "Ещё": [text for text, _ in catalog() if text not in shown]}.items():
         commands.insert("end", title.upper())
         commands.itemconfig("end", fg=GREY)
         commands.insert("end", *("  " + text for text in texts))

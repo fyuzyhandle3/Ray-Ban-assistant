@@ -102,7 +102,8 @@ class Test(unittest.TestCase):
         for word in [*words, *app.APPS, *app.SITES]:
             self.assertEqual(word, word.strip().lower().replace("ё", "е"))
         with patch.object(app, "find_shortcut", return_value="ярлык"), patch.object(app.time, "sleep"):
-            for word in [*sum(app.PANELS.values(), []), *(text for text, _ in app.catalog())]:
+            buttons = [text for groups in app.PANELS.values() for items in groups.values() for _, text in items]
+            for word in [*buttons, *(text for text, _ in app.catalog())]:
                 app.execute(word)  # кнопка с неизвестной командой упадёт с Unclear
         self.windll.user32.IsIconic.return_value = False
         for word in app.WINDOW:  # каждую фразу должно быть слышно целиком, после всех замен
