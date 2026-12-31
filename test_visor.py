@@ -93,7 +93,7 @@ class Test(unittest.TestCase):
         self.windll.user32.PostMessageW.assert_not_called()
 
     def test_phrases(self):
-        tables = [app.KEYS, app.WINDOW, app.FULLSCREEN, app.POWER]
+        tables = [app.KEYS, app.WINDOW, app.FULLSCREEN, app.POWER, app.SKIP_AD]
         words = [word for table in tables for word in table]
         self.assertEqual(len(words), len(set(words)), "одна фраза в двух таблицах")
         for word in [*words, *app.APPS, *app.SITES]:
@@ -170,6 +170,33 @@ class Test(unittest.TestCase):
         post.assert_called_once()
         app.command("выйди из полного экрана")
         self.assertEqual(post.call_count, 2)
+
+    def test_guess(self):
+        for text, phrase in {"вкладку следующую": "следующая вкладка", "перелистни на следующую вкладку": "следующая вкладка",
+                             "след вкладка": "следующая вкладка", "следущая вкладка": "следующая вкладка",
+                             "закрыть вкладку": "закрой вкладку", "вкладку закрой": "закрой вкладку",
+                             "сделай видео на весь экран": "на весь экран", "весь экран": "во весь экран",
+                             "выйти из полного экрана": "выйди из полного экрана", "пропускай рекламу": "пропусти рекламу",
+                             "открой дискорт": "открой дискорд", "ютуб": "открой ютуб", "открой мой стим": "открой стим",
+                             "страницу обнови": "обнови страницу", "сделай погромче звук": "погромче"}.items():
+            with self.subTest(text):
+                said = app.guess(text)
+                self.assertIsNotNone(said)
+                tables = {**app.KEYS, **app.WINDOW, **app.FULLSCREEN, **dict.fromkeys(app.SKIP_AD, "ad")}
+                self.assertEqual(tables.get(said, said), tables.get(phrase, phrase))
+        for text in ("купить молоко", "не закрывай вкладку", "закрой вкладку ютуб", "выключи", "выключи компьютор",
+                     "перезагрузи", "закрой игрушку", "открой сейф", "закрой окошко", "", "на"):
+            with self.subTest(text):
+                self.assertIsNone(app.guess(text))
+        self.assertEqual(app.command("Ну давай вкладку следующую"), "Понял как «следующая вкладка». Готово")
+        app.command("Сири, можешь открыть-ка мне пожалуйста ютуб")
+        self.startfile.assert_called_once_with("https://www.youtube.com")
+        app.command("хочу посмотреть твич")
+        self.startfile.assert_called_with("https://www.twitch.tv")
+        for text in ("запиши закрой вкладку следующую", "напечатай ну давай на весь экран"):  # чужой текст не трогаем
+            self.assertNotIn("Понял как", app.command(text))
+        self.assertEqual(self.powershell.call_args[0][1], "ну давай на весь экран")
+        self.run.assert_not_called()
 
     def test_volume(self):
         app.command("громкость на 30%")

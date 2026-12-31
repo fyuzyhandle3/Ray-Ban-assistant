@@ -17,6 +17,7 @@ import threading
 import time
 import tkinter as tk
 from ctypes import wintypes
+from difflib import SequenceMatcher
 import winsound
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -160,6 +161,23 @@ SEARCH = {
     "https://www.twitch.tv/search?term=": ("твич", "twitch"),
     "https://store.steampowered.com/search/?term=": ("стим", "steam"),
 }
+SKIP_AD = ("пропусти рекламу", "пропусти", "скипни рекламу", "скипни", "скип", "убери рекламу", "промотай рекламу",
+           "выключи рекламу", "реклама")
+
+# Слова, которые значат одно и то же, когда с них начинается команда
+VERBS = phrases({
+    "открой": "открой, открыть, открывай, откройте, запусти, запустить, запускай, включи, включить, включай, вруби, "
+              "зайди, зайти, перейди, перейти, покажи, показать, посмотреть, посмотрим, поиграть, поиграем, послушать",
+    "закрой": "закрой, закрыть, закрывай, закройте, выключи, выключить, выруби",
+    "найди": "найди, найти, поищи, загугли, погугли",
+    "запиши": "запиши, записать, запомни",
+    "напечатай": "напечатай, напечатать, напиши, написать",
+    "переведи": "переведи, перевести",
+})
+FILLER = r"(?:сири|привет|визор|эй|ну|давай|слушай|пожалуйста|можешь|можно|хочу|я|надо|нужно|мне|а|так|ок|окей)"
+STOP = set("в во на и с со к из до мне ну давай пожалуйста сделай поставь можешь хочу надо чтобы "
+           "сейчас быстро там тут мой мою мои сайт программу приложение игру папку".split())
+
 START_MENU = r"Microsoft\Windows\Start Menu"
 SHORTCUTS = [  # (папка, шаблон): рабочий стол без вложенных папок, меню «Пуск» целиком
     (Path.home() / "Desktop", "*"), (Path(os.environ["PUBLIC"]) / "Desktop", "*"),
@@ -169,20 +187,21 @@ SHORTCUTS = [  # (папка, шаблон): рабочий стол без вл
 # (клавиши Windows, сколько раз нажать): "что говоришь"
 # Enter здесь нет намеренно: с «напечатай» он позволил бы выполнить на ПК любую команду.
 KEYS = phrases({
-    ((0xB3,), 1): "пауза, продолжи, стоп, играй, поставь на паузу, сними с паузы, выключи музыку, останови музыку",
+    ((0xB3,), 1): "пауза, продолжи, стоп, играй, поставь на паузу, сними с паузы, выключи музыку, останови музыку, "
+                  "останови, останови видео, выключи видео, поставь видео на паузу, продолжи видео",
     ((0xB0,), 1): "дальше, следующий трек, следующая песня, следующую песню, включи следующую песню",
     ((0xB1,), 1): "назад, предыдущий трек, предыдущая песня, предыдущую песню, включи предыдущую песню",
-    ((0xAF,), 5): "громче, сделай громче, погромче",
-    ((0xAE,), 5): "тише, сделай тише, потише",
+    ((0xAF,), 5): "громче, сделай громче, погромче, погромче звук, музыку погромче, прибавь музыку, прибавь звук, прибавь громкость, увеличь громкость, плохо слышно",
+    ((0xAE,), 5): "тише, сделай тише, потише, потише звук, музыку потише, убавь музыку, убавь звук, убавь громкость, уменьши громкость, слишком громко",
     ((0xAF,), 50): "громкость на максимум, максимальная громкость",
     ((0xAF,), 1): "включи звук, верни звук",  # в Windows «громче» снимает беззвучный режим
     ((0xAD,), 1): "без звука, выключи звук",
     ((0x5B, 0x4D), 1): "сверни все, сверни все окна, рабочий стол, покажи рабочий стол, открой рабочий стол",
     ((0x5B, 0x10, 0x4D), 1): "разверни все, разверни все окна, верни окна",
-    ((0x5B, 0x2C), 1): "скриншот, сделай скриншот, снимок экрана, сделай снимок экрана",
+    ((0x5B, 0x2C), 1): "скриншот, скриншот экрана, сделай скриншот, снимок экрана, сделай снимок экрана",
     ((0x12, 0x09), 1): "другое окно, переключи окно, предыдущее окно",
-    ((0x22,), 1): "вниз, листай вниз, прокрути вниз, листай, ниже",
-    ((0x21,), 1): "вверх, листай вверх, прокрути вверх, выше",
+    ((0x22,), 1): "вниз, листай вниз, пролистай вниз, прокрути вниз, листай, ниже",
+    ((0x21,), 1): "вверх, листай вверх, пролистай вверх, прокрути вверх, выше",
     ((0x11, 0x24), 1): "в начало, в начало страницы",
     ((0x11, 0x23), 1): "в конец, в конец страницы",
     ((0x11, 0x41), 1): "выдели все",
@@ -198,7 +217,7 @@ TAB_BUTTONS = ("закрой вкладку", "верни вкладку", "пр
 WINDOW = phrases({
     34015: "закрой вкладку",
     34028: "верни вкладку, верни закрытую вкладку, закрытая вкладка",
-    34017: "предыдущая вкладка",
+    34017: "предыдущая вкладка, прошлая вкладка",
     34016: "следующая вкладка",
     34014: "новая вкладка, пустая вкладка, открой вкладку, создай вкладку, открой еще одну вкладку",
     34018: "первая вкладка",
@@ -223,14 +242,14 @@ WINDOW = phrases({
     0xF030: "разверни окно, разверни",
 })
 FULLSCREEN = phrases({
-    True: "во весь экран, на весь экран, полный экран, включи полный экран, полноэкранный режим, "
+    True: "во весь экран, вовесь экран, на весь экран, полный экран, включи полный экран, полноэкранный режим, "
           "включи полноэкранный режим, разверни на весь экран, разверни во весь экран, открой на весь экран, "
-          "открой во весь экран, разверни видео",
-    False: "обратно, выйди, выйди из полного экрана, выйди из полноэкранного режима, убери полный экран, "
-           "выключи полный экран, обычный экран, сверни видео",
+          "открой во весь экран, разверни видео, большой экран, увеличь видео, растяни видео, фулскрин",
+    False: "обратно, верни экран, верни обратно экран, выйди, выйди из полного экрана, выйди из полноэкранного режима, убери полный экран, "
+           "выключи полный экран, обычный экран, сверни видео, маленький экран, уменьши видео",
 })
 POWER = phrases({
-    "/s": "выключи компьютер, выключи комп, выключи пк",
+    "/s": "выключи компьютер, выключи комп, выключи пк, выключить компьютер, выруби компьютер, выруби комп",
     "/r": "перезагрузи компьютер, перезагрузи комп, перезагрузи пк, перезапусти компьютер",
 })
 BROWSERS = ("chrome.exe", "msedge.exe", "opera.exe", "browser.exe", "brave.exe")
@@ -387,6 +406,45 @@ def find_target(name, site):
     return (None if site else find_shortcut(name)) or site_url(name)
 
 
+class Unclear(Exception):
+    """Команду не понял. Аргументы: ответ и ссылка на поиск, если есть что искать."""
+
+
+def similar(a, b):
+    """Насколько похожи два слова. Начало должно совпасть, иначе «включи» сойдёт за «выключи», а «верни» за «сверни»."""
+    if a == b:
+        return 1
+    if a[:2] != b[:2]:
+        return 0
+    if min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)):
+        return 0.9
+    if len(os.path.commonprefix((a, b))) >= max(4, 0.6 * max(len(a), len(b))):  # разные окончания
+        return 0.95
+    ratio = SequenceMatcher(None, a, b).ratio()
+    return ratio if ratio >= 0.75 else 0
+
+
+def guess(said):
+    """Самая похожая из известных фраз или None. Выключение ПК и закрытие окон не угадываем: ошибка там дорогая."""
+    def words(text):
+        return [VERBS.get(word, word) for word in re.findall(r"\w+", text) if word not in STOP]
+
+    heard = words(said)
+    if not heard or "не" in heard:
+        return None
+    known = {phrase: phrase for phrase in (*KEYS, *FULLSCREEN, *SKIP_AD, *(p for p in WINDOW if WINDOW[p] != 0xF060))}
+    for name in (*APPS, *SITES):
+        known |= {name: "открой " + name, "открой " + name: "открой " + name}
+    best, found = 0, None
+    for phrase, action in known.items():
+        wanted = words(phrase)
+        score = 2 * sum(max(similar(word, other) for other in heard) for word in wanted) / (len(wanted) + len(heard))
+        # «закрой вкладку ютуб» не должно закрыть ту вкладку, которая открыта сейчас
+        if score > best and score >= (0.85 if phrase.startswith("закрой") else 0.7):
+            best, found = score, action
+    return found
+
+
 def open_or_search(name):
     name = re.sub(r"\b(?:в )?(?:веб|web)(?:[- ]?верси\w+)?(?!\w)", "в браузере", name, flags=re.I)
     site = re.search(r"\b(?:в браузере|сайт|вкладку)\b", name, re.I)
@@ -399,13 +457,29 @@ def open_or_search(name):
         os.startfile(target)
         return f"Открываю {name}"
     if site:  # просили сайт, но адрес не разобрать
-        os.startfile("https://www.google.com/search?q=" + quote_plus(name))
-        return f"Не понял адрес, ищу {name}"
-    return f"Не нашёл на компьютере: {name}"
+        raise Unclear(f"Не понял адрес, ищу {name}", "https://www.google.com/search?q=" + quote_plus(name))
+    raise Unclear(f"Не нашёл на компьютере: {name}")
 
 
 def command(text):
-    text = " ".join(text.split()).strip(" .!?")
+    text = re.sub(r"(?<=\w)-ка\b", "", " ".join(text.split()).strip(" .!?"))
+    text = re.sub(rf"^(?:{FILLER}[, ]+)+", "", text, flags=re.I)
+    try:
+        return execute(text)
+    except Unclear as unclear:
+        answer, *search = unclear.args
+    phrase = guess(text.lower().replace("ё", "е"))
+    if phrase:
+        try:
+            return f"Понял как «{phrase}». {execute(phrase)}"
+        except Unclear:
+            pass
+    if search:
+        os.startfile(search[0])
+    return answer
+
+
+def execute(text):
     said = text.lower().replace("ё", "е")
     said = re.sub(r",(?!\d)|\b(?:пожалуйста|эту|это|текущую|которая .*|в браузере|на компьютере|на компе)(?!\w)", "", said)
     said = " ".join(said.split())
@@ -423,7 +497,7 @@ def command(text):
         # WM_SYSCOMMAND прямо окну: активное окно не меняется, и клавиши не попадут в игру.
         ctypes.windll.user32.PostMessageW(window, 0x112, action, 0)
         return "Готово"
-    if said in ("пропусти рекламу", "пропустить рекламу", "пропусти", "скипни рекламу", "скипни", "убери рекламу"):
+    if said in SKIP_AD:
         window = browser_window()
         if not window:
             return "Не нашёл открытый браузер"
@@ -433,14 +507,14 @@ def command(text):
     if said in FULLSCREEN:
         window = browser_window()
         return fullscreen(window, FULLSCREEN[said]) if window else "Не нашёл открытый браузер"
-    volume = re.fullmatch(r"(?:сделай |поставь )?громкость (?:на )?(\d{1,3})(?: ?%| процент\w*)?", said)
+    volume = re.fullmatch(r"(?:(?:сделай|поставь|установи|убавь|прибавь) )?громкость (?:на |до )?(\d{1,3})(?: ?%| процент\w*)?", said)
     if volume:  # одно нажатие меняет громкость на 2%
         level = min(int(volume[1]), 100)
         for code, times in ((0xAE, 50), (0xAF, level // 2)):
             for _ in range(times):
                 press(code)
         return f"Громкость {level}"
-    if said.startswith("таймер") or said.startswith("поставь таймер"):
+    if re.match(r"(?:(?:поставь|заведи|включи|запусти) )?(?:мне )?таймер|засеки", said):
         return start_timer(said)
     if said in ("заблокируй", "заблокируй компьютер"):
         ctypes.windll.user32.LockWorkStation()
@@ -454,11 +528,13 @@ def command(text):
         return "Выключение отменено" if cancelled else "Выключение не запланировано"
 
     verb, _, rest = text.partition(" ")
-    verb = verb.lower().strip(",:")
-    if not rest:
-        return f"Не знаю команду: {text}" if text else "Ничего не услышал"
-    opening = verb in ("открой", "включи", "запусти", "зайди", "перейди", "покажи")
-    if opening or verb in ("найди", "поищи", "загугли", "погугли"):
+    verb = VERBS.get(verb.lower().strip(",:"))
+    if not text:
+        return "Ничего не услышал"
+    if not verb or not rest:
+        raise Unclear(f"Не знаю команду: {text}")
+    opening = verb == "открой"
+    if opening or verb == "найди":
         place = re.match(r"(?:на|в) (\S+) (.+)", rest, re.I)
         url = place and next((url for url, names in SEARCH.items() if place[1].lower().startswith(names)), None)
         if opening and not url:
@@ -474,18 +550,16 @@ def command(text):
         name = said.partition(" ")[2]
         window = app_window(APPS.get(name, name))
         if not window:
-            return f"Не нашёл окно: {name}"
+            raise Unclear(f"Не нашёл окно: {name}")
         ctypes.windll.user32.PostMessageW(window, 0x112, 0xF060, 0)  # как крестик: программа спросит про несохранённое
         return f"Закрываю {name}"
-    if verb in ("запиши", "запомни"):
+    if verb == "запиши":
         with open(DIR / "notes.txt", "a", encoding="utf-8") as notes:
             notes.write(f"{time.strftime('%Y-%m-%d %H:%M')}  {rest}\n")
         return "Записал"
-    if verb in ("напечатай", "напиши"):
-        powershell("Set-Clipboard -Value $env:VISOR", rest)
-        press(0x11, 0x56)  # Ctrl+V
-        return "Напечатал"
-    return f"Не знаю команду: {text}"
+    powershell("Set-Clipboard -Value $env:VISOR", rest)  # осталось «напечатай»
+    press(0x11, 0x56)  # Ctrl+V
+    return "Напечатал"
 
 
 def media_type(head):
