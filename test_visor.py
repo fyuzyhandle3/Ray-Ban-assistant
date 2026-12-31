@@ -93,7 +93,7 @@ class Test(unittest.TestCase):
         self.windll.user32.PostMessageW.assert_not_called()
 
     def test_phrases(self):
-        tables = [app.KEYS, app.WINDOW, app.FULLSCREEN, app.POWER, app.SKIP_AD]
+        tables = [app.KEYS, app.WINDOW, app.FULLSCREEN, app.POWER, app.SKIP_AD, app.MODES]
         words = [word for table in tables for word in table]
         self.assertEqual(len(words), len(set(words)), "одна фраза в двух таблицах")
         for word in [*words, *app.APPS, *app.SITES]:
@@ -197,6 +197,59 @@ class Test(unittest.TestCase):
             self.assertNotIn("Понял как", app.command(text))
         self.assertEqual(self.powershell.call_args[0][1], "ну давай на весь экран")
         self.run.assert_not_called()
+
+    def test_split(self):
+        for text, parts in {"Сири, открой ютуб и сделай погромче": ["открой ютуб", "сделай погромче"],
+                            "сначала сверни все, а потом открой стим": ["сверни все", "открой стим"],
+                            "открой ютуб, пожалуйста": ["открой ютуб"],
+                            "открой стим и запиши купить хлеб и молоко": ["открой стим", "запиши купить хлеб и молоко"],
+                            "найди борщ и салат": ["найди борщ и салат"],
+                            "таймер на 1 час и 20 минут": ["таймер на 1 час и 20 минут"],
+                            "закрой вкладку, которая открыта": ["закрой вкладку, которая открыта"],
+                            "": [""], "пожалуйста": [""]}.items():
+            self.assertEqual(app.split(text), parts, text)
+        for table in (app.KEYS, app.WINDOW, app.FULLSCREEN, app.POWER, app.SKIP_AD, app.MODES, app.APPS, app.SITES):
+            for phrase in table:
+                self.assertEqual(app.split(phrase), [phrase])
+
+    @patch(f"{app.__name__}.time.sleep")
+    def test_several(self, sleep):
+        self.assertEqual(app.command("открой ютуб и громкость 50 и запиши его и ее"), "Открываю ютуб. Громкость 50. Записал")
+        sleep.assert_called_once()
+        self.assertIn("его и ее", (app.DIR / "notes.txt").read_text("utf-8"))
+        self.windows.return_value = [(1, "Discord"), (2, "Вкладка - Google Chrome")]
+        app.command("закрой хром и дискорд")
+        self.assertEqual([call[0][0] for call in self.windll.user32.PostMessageW.call_args_list], [2, 1])
+        for mode in app.MODES:
+            self.assertNotIn("Не ", app.command(mode))
+        self.run.assert_not_called()
+
+    @patch(f"{app.__name__}.move_window", return_value="Перенёс")
+    def test_move(self, move):
+        self.windows.return_value = [(1, "Discord"), (2, "Вкладка - Google Chrome")]
+        self.active_window.return_value = 3
+        for text, call in {"перенеси хром на второй монитор": (2, "втор"), "Перекинь окно хрома на левый экран": (2, "лев"),
+                           "перенеси на другой мониот дискорд": (1, "друг"), "перенеси одно окно на второй монитор": (3, "втор"),
+                           "перенеси его на главный монитор": (3, "главн")}.items():
+            self.assertEqual(app.command(text), "Перенёс", text)
+            move.assert_called_with(*call)
+        post = self.windll.user32.PostMessageW
+        for text, window in {"перенеси хром на второй монитор и разверни его": 2, "перенеси одно окно на второй монитор и разверни его": 3,
+                             "разверни дискорд на весь экран": 1}.items():
+            app.command(text)
+            post.assert_called_with(window, 0x112, 0xF030, 0)
+        for text in ("перенеси хром на второй монитор и дискорд", "перенеси хром на левый монитор и дискорд на второй монитор"):
+            app.command(text)
+            move.assert_called_with(1, "втор")
+        move.reset_mock()
+        self.assertIn("Не нашёл", app.command("перенеси стим на второй монитор"))
+        move.assert_not_called()
+
+    def test_pick_monitor(self):
+        main, left, right = screens = [((x, 0, x + 100, 100), None, x == 0) for x in (0, -100, 100)]
+        for where, screen in {"главн": main, "втор": left, "лев": left, "прав": right, "друг": left}.items():
+            self.assertEqual(app.pick_monitor(screens, main, where), screen)
+        self.assertEqual(app.pick_monitor(screens, right, "друг"), main)
 
     def test_volume(self):
         app.command("громкость на 30%")

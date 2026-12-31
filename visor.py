@@ -164,6 +164,12 @@ SEARCH = {
 SKIP_AD = ("пропусти рекламу", "пропусти", "скипни рекламу", "скипни", "скип", "убери рекламу", "промотай рекламу",
            "выключи рекламу", "реклама")
 
+# Режим: несколько команд одной фразой. "команда и команда": "что говоришь"
+MODES = phrases({
+    "сверни все и открой ютуб и громкость 50": "режим кино, включи режим кино, киношный режим",
+    "открой дискорд и открой стим": "игровой режим, включи игровой режим, режим игры",
+})
+
 # Слова, которые значат одно и то же, когда с них начинается команда
 VERBS = phrases({
     "открой": "открой, открыть, открывай, откройте, запусти, запустить, запускай, включи, включить, включай, вруби, "
@@ -174,7 +180,12 @@ VERBS = phrases({
     "напечатай": "напечатай, напечатать, напиши, написать",
     "переведи": "переведи, перевести",
 })
-FILLER = r"(?:сири|привет|визор|эй|ну|давай|слушай|пожалуйста|можешь|можно|хочу|я|надо|нужно|мне|а|так|ок|окей)"
+FILLER = r"(?:сири|привет|визор|эй|ну|давай|слушай|пожалуйста|можешь|можно|хочу|я|надо|нужно|мне|а|так|ок|окей|сначала|потом|затем)"
+FREE_TEXT = ("запиши", "напечатай", "найди", "переведи")  # после них идёт любой текст, его не делим и не меняем
+# Перед числом не делим: «таймер на 1 час и 20 минут»
+NEXT = r"(?:[,;.]?\s(?:(?:и|а)\s)?(?:потом|затем|после этого)\s|[,;.]?\s(?:и|а также)\s|[,;.]\s)(?!\d|котор)"
+MOVE = (r"(?:перенеси|перенести|перемести|переместить|перекинь|передвинь|перетащи|закинь|отправь|поставь)"
+        r"(?: (.+?))? на (перв|главн|основн|втор|друг|сосед|лев|прав)\w* (?:мон|экран|диспле)\w*(?: (.+))?")
 STOP = set("в во на и с со к из до мне ну давай пожалуйста сделай поставь можешь хочу надо чтобы "
            "сейчас быстро там тут мой мою мои сайт программу приложение игру папку".split())
 
@@ -308,6 +319,78 @@ def app_window(name):
                  if re.search(rf"(?:^|\W){re.escape(name)}$", title, re.I)), None)
 
 
+def named_window(name):
+    """Окно по имени программы в любом падеже («хрома»), а без имени активное."""
+    name = re.sub(r"\b(?:одно|активное|открытое|окно|окошко|программу|приложение|игру)\b", "", name).strip()
+    if not name:
+        return active_window()
+    alias = max(APPS, key=lambda alias: similar(name, alias))
+    return app_window(APPS[alias] if similar(name, alias) else name)
+
+
+class MonitorInfo(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("full", wintypes.RECT), ("work", wintypes.RECT), ("primary", wintypes.DWORD)]
+
+
+def box(rect):
+    return rect.left, rect.top, rect.right, rect.bottom
+
+
+def monitor(handle):
+    info = MonitorInfo(ctypes.sizeof(MonitorInfo))
+    ctypes.windll.user32.GetMonitorInfoW(handle, ctypes.byref(info))
+    return box(info.full), box(info.work), info.primary
+
+
+def monitors():
+    """Мониторы [(весь экран, без панели задач, главный ли)], главный первым."""
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.c_void_p, wintypes.LPARAM)
+    def visit(handle, *_):
+        found.append(monitor(handle))
+        return True
+
+    ctypes.windll.user32.EnumDisplayMonitors(None, None, visit, 0)
+    return sorted(found, key=lambda screen: not screen[2])
+
+
+def pick_monitor(screens, current, where):
+    if where in ("перв", "главн", "основн"):
+        return screens[0]
+    if where == "втор":
+        return screens[1]
+    if where in ("лев", "прав"):
+        return (min if where == "лев" else max)(screens, key=lambda screen: screen[0][0])
+    return screens[(screens.index(current) + 1) % len(screens)]
+
+
+def move_window(window, where):
+    user32, rect = ctypes.windll.user32, wintypes.RECT()
+    user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # точные координаты, когда у мониторов разный масштаб
+    screens = monitors()
+    if len(screens) < 2:
+        return "Не вижу второго монитора"
+    current = monitor(user32.MonitorFromWindow(window, 2))
+    target = pick_monitor(screens, current, where)
+    if target == current:
+        return "Окно уже на этом мониторе"
+    user32.GetWindowRect(window, ctypes.byref(rect))
+    if box(rect) == current[0]:
+        return "Окно открыто на весь экран, сначала скажи: обратно"
+    maximized = user32.IsZoomed(window)
+    if maximized or user32.IsIconic(window):
+        user32.ShowWindow(window, 9)  # развёрнутое окно Windows не двигает
+        user32.GetWindowRect(window, ctypes.byref(rect))
+    left, top, right, bottom = target[1]
+    width, height = min(rect.right - rect.left, right - left), min(rect.bottom - rect.top, bottom - top)
+    moved = user32.SetWindowPos(window, None, (left + right - width) // 2, (top + bottom - height) // 2,
+                                width, height, 0x14)  # не менять порядок окон и не забирать фокус
+    if maximized:
+        user32.ShowWindow(window, 3)
+    return "Перенёс" if moved else "Windows не дала перенести это окно"
+
+
 def powershell(script, value):
     # Значение идёт через переменную среды, чтобы продиктованный текст не выполнился как код.
     subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", "$ErrorActionPreference='Stop';" + script],
@@ -432,7 +515,7 @@ def guess(said):
     heard = words(said)
     if not heard or "не" in heard:
         return None
-    known = {phrase: phrase for phrase in (*KEYS, *FULLSCREEN, *SKIP_AD, *(p for p in WINDOW if WINDOW[p] != 0xF060))}
+    known = {phrase: phrase for phrase in (*KEYS, *FULLSCREEN, *SKIP_AD, *MODES, *(p for p in WINDOW if WINDOW[p] != 0xF060))}
     for name in (*APPS, *SITES):
         known |= {name: "открой " + name, "открой " + name: "открой " + name}
     best, found = 0, None
@@ -461,9 +544,43 @@ def open_or_search(name):
     raise Unclear(f"Не нашёл на компьютере: {name}")
 
 
+def split(text):
+    """«открой ютуб и сделай погромче» -> две команды."""
+    text, parts = " ".join(text.split()), []
+    while text:
+        text = re.sub(rf"^(?:{FILLER}[, ]+)+", "", text, flags=re.I)
+        cut = None if VERBS.get(re.split(r"\W", text)[0].lower()) in FREE_TEXT else re.search(NEXT, text, re.I)
+        parts.append(text[:cut.start()] if cut else text)
+        text = text[cut.end():] if cut else ""
+    return [part for part in parts if not re.fullmatch(FILLER + r"?\W*", part, re.I)] or [""]
+
+
 def command(text):
-    text = re.sub(r"(?<=\w)-ка\b", "", " ".join(text.split()).strip(" .!?"))
-    text = re.sub(rf"^(?:{FILLER}[, ]+)+", "", text, flags=re.I)
+    answers, same, name = [], "", ""
+    parts = split(text)
+    for number, part in enumerate(parts, 1):
+        if same and part.lower().replace("ё", "е") in {**APPS, **SITES}:  # «закрой хром и дискорд»
+            part = same.format(part)
+        elif same.startswith("перенеси") and not re.fullmatch(MOVE, part, re.I) and re.fullmatch(MOVE, "перенеси " + part, re.I):
+            part = "перенеси " + part  # «перенеси хром на левый монитор и дискорд на правый монитор»
+        first = re.split(r"\W", part)[0].lower()
+        first = VERBS.get(first, first)
+        if first not in FREE_TEXT:
+            if name:  # «перенеси хром на второй монитор и разверни его»
+                part = re.sub(r"\b(?:его|е[её])\b", lambda _: name, part, flags=re.I)
+            moving = re.fullmatch(MOVE, part, re.I)
+            if moving:
+                same, name = f"перенеси {{}} на {moving[2]} монитор", moving[1] or moving[3] or "окно"
+            elif first in ("открой", "закрой"):
+                same, name = first + " {}", part.partition(" ")[2]
+        answers.append(single(part))
+        if number < len(parts) and "Открываю" in answers[-1]:
+            time.sleep(3)  # shortcut: ждём окно на глаз, следить за его появлением, если 3 секунд не хватит
+    return ". ".join(answers)
+
+
+def single(text):
+    text = re.sub(r"(?<=\w)-ка\b", "", text.strip(" .!?"))
     try:
         return execute(text)
     except Unclear as unclear:
@@ -481,7 +598,7 @@ def command(text):
 
 def execute(text):
     said = text.lower().replace("ё", "е")
-    said = re.sub(r",(?!\d)|\b(?:пожалуйста|эту|это|текущую|которая .*|в браузере|на компьютере|на компе)(?!\w)", "", said)
+    said = re.sub(r",(?!\d)|\b(?:пожалуйста|эту|это|его|ее|текущую|которая .*|в браузере|на компьютере|на компе)(?!\w)", "", said)
     said = " ".join(said.split())
     said = re.sub(r"^(?:(?:открой|создай|включи|покажи|переключи на|перейди на) )?(\w+)ую вкладку$", r"\1ая вкладка", said)
     if said in KEYS:
@@ -514,6 +631,19 @@ def execute(text):
             for _ in range(times):
                 press(code)
         return f"Громкость {level}"
+    if said in MODES:
+        return command(MODES[said])
+    moving = re.fullmatch(MOVE, said)
+    resizing = re.fullmatch(r"(разверни|сверни) (.+?)(?: (?:на|во) весь экран)?", said)
+    if moving or resizing:
+        name = (moving[1] or moving[3] or "") if moving else resizing[2]
+        window = named_window(name) or (browser_window() if name in SITES and name not in APPS else None)
+        if not window:
+            raise Unclear(f"Не нашёл окно: {name}" if name else "Нет открытого окна")
+        if moving:
+            return move_window(window, moving[2])
+        ctypes.windll.user32.PostMessageW(window, 0x112, 0xF030 if resizing[1] == "разверни" else 0xF020, 0)
+        return "Готово"
     if re.match(r"(?:(?:поставь|заведи|включи|запусти) )?(?:мне )?таймер|засеки", said):
         return start_timer(said)
     if said in ("заблокируй", "заблокируй компьютер"):
