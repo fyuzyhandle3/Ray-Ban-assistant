@@ -318,6 +318,19 @@ def active_window():
     return active if pid.value != os.getpid() and any(window == active for window, _ in windows()) else None
 
 
+minimized = []  # окна, свёрнутые через VISOR, последнее в конце
+
+
+def minimized_window():
+    """Последнее свёрнутое через VISOR окно, а если таких нет и активного тоже нет, то любое свёрнутое."""
+    iconic = ctypes.windll.user32.IsIconic
+    while minimized:
+        window = minimized.pop()
+        if iconic(window):
+            return window
+    return None if active_window() else next((window for window, _ in windows() if iconic(window)), None)
+
+
 def app_window(name):
     """Верхнее окно программы: заголовок кончается её именем («Вкладка - Google Chrome») или None."""
     if name.endswith(".exe"):
@@ -616,8 +629,13 @@ def execute(text):
     if said in WINDOW:
         action = WINDOW[said]
         window = active_window() if action >= 0xF000 else browser_window()
+        hidden = minimized_window() if action == 0xF030 else None
+        if hidden:
+            window, action = hidden, 0xF120  # вернуть таким, каким было до сворачивания
         if not window:
             return "Нет открытого окна" if action >= 0xF000 else "Не нашёл открытый браузер"
+        if action == 0xF020:
+            minimized.append(window)
         # WM_SYSCOMMAND прямо окну: активное окно не меняется, и клавиши не попадут в игру.
         ctypes.windll.user32.PostMessageW(window, 0x112, action, 0)
         return "Готово"
@@ -649,6 +667,8 @@ def execute(text):
             raise Unclear(f"Не нашёл окно: {name}" if name else "Нет открытого окна")
         if moving:
             return move_window(window, moving[2])
+        if resizing[1] == "сверни":
+            minimized.append(window)
         ctypes.windll.user32.PostMessageW(window, 0x112, 0xF030 if resizing[1] == "разверни" else 0xF020, 0)
         return "Готово"
     if re.match(r"(?:(?:поставь|заведи|включи|запусти) )?(?:мне )?таймер|засеки", said):

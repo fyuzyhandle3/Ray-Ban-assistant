@@ -101,6 +101,7 @@ class Test(unittest.TestCase):
         with patch.object(app, "find_shortcut", return_value="ярлык"), patch.object(app.time, "sleep"):
             for word in [*sum(app.PANELS.values(), []), *(text for text, _ in app.catalog())]:
                 app.execute(word)  # кнопка с неизвестной командой упадёт с Unclear
+        self.windll.user32.IsIconic.return_value = False
         for word in app.WINDOW:  # каждую фразу должно быть слышно целиком, после всех замен
             self.assertEqual(app.command(word), "Готово", word)
             self.assertEqual(self.windll.user32.PostMessageW.call_args[0][2], app.WINDOW[word], word)
@@ -246,6 +247,29 @@ class Test(unittest.TestCase):
         move.reset_mock()
         self.assertIn("Не нашёл", app.command("перенеси стим на второй монитор"))
         move.assert_not_called()
+
+    def test_restore(self):
+        user32, hidden = self.windll.user32, set()
+        user32.IsIconic.side_effect = lambda window: window in hidden
+        self.addCleanup(app.minimized.clear)
+        self.windows.return_value = [(1, "Discord"), (2, "Вкладка - Google Chrome"), (3, "Steam")]
+        self.active_window.return_value = 3
+        for text, window in {"сверни окно": 3, "сверни хром": 2}.items():
+            app.command(text)
+            user32.PostMessageW.assert_called_with(window, 0x112, 0xF020, 0)
+            hidden.add(window)
+        self.active_window.return_value = 1  # активным стало другое окно
+        for window in (2, 3):  # возвращаем в обратном порядке
+            self.assertEqual(app.command("разверни окно"), "Готово")
+            user32.PostMessageW.assert_called_with(window, 0x112, 0xF120, 0)
+            hidden.remove(window)
+        app.command("разверни окно")
+        user32.PostMessageW.assert_called_with(1, 0x112, 0xF030, 0)
+        self.active_window.return_value = None
+        self.assertIn("Нет", app.command("разверни окно"))
+        hidden.add(1)  # свернули мышкой
+        app.command("разверни окно")
+        user32.PostMessageW.assert_called_with(1, 0x112, 0xF120, 0)
 
     def test_pick_monitor(self):
         main, left, right = screens = [((x, 0, x + 100, 100), None, x == 0) for x in (0, -100, 100)]
