@@ -11,201 +11,25 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import visor as app
 
 
-# точная команда: как её ещё говорят. Пустая строка: фразы, на которые VISOR не должен ничего делать
-SAID = {
-    "пауза":
-        "останови ролик; поставь на стоп; тормозни видео; притормози видос; стоп видео; продолжай; "
-        "продолжай видео; поставь фильм на паузу; возобнови видео; паузу поставь; паузу; "
-        "поставь фильм на паузу пожалуйста; хватит, стоп; приостанови видео",
-    "пропусти рекламу":
-        "скипни эту рекламу пожалуйста; пропустить рекламу; скип рекламы; убери эту рекламу; реклама скип; "
-        "проскочи рекламу; давай пропускай рекламу уже; рекламу скипни; можешь пропустить рекламу; "
-        "пропусти уже рекламу; рекламу убери; скипай рекламу",
-    "назад на 10 секунд":
-        "мотни назад на 10 секунд; отмотай 10 секунд; отмотай назад на десять секунд; "
-        "назад на десять секунд; перемотай назад 10 секунд; вернись на 10 секунд назад; "
-        "отмотай немного назад",
-    "вперед на 1 минуту":
-        "перемотай минуту вперед; перемотай на минуту вперёд; на минуту вперед перемотай; "
-        "промотай одну минуту; мотни вперед на 60 секунд; перемотай ролик на минуту; "
-        "перемотай видео вперед на одну минуту",
-    "вперед на 30 секунд":
-        "перемотай тридцать секунд; перемотай на полминуты; пол минуты вперед перемотай; промотай на 30 сек; "
-        "перемотай на 30 секунд дальше",
-    "во весь экран":
-        "разверни ролик; сделай видео больше; сделай экран больше; на полный экран; видос на весь экран; "
-        "открой видео во весь экран; включи полноэкранный; разверни фильм на весь экран; "
-        "сделай на весь экран это видео; раскрой видео на весь экран; увеличь ролик; сделай фулскрин; "
-        "хочу на весь экран; растяни на весь экран",
-    "обратно":
-        "выйди из фулскрина; уменьши ролик; убери полноэкранный режим; сделай видео меньше; "
-        "выход из полного экрана; выйди из полноэкранного; закрой полный экран; верни обычный экран; "
-        "выйти из полного экрана; маленький экран сделай; выйди из полного; уменьши видео",
-    "громче":
-        "погромче; чуть громче; сделай чуть погромче; прибавь громкости; добавь звука; подними громкость; "
-        "звук громче; увеличь звук; мне ничего не слышно; громкость прибавь; сделай звук больше; "
-        "можешь сделать погромче; звук прибавь; подними звук; сделай музыку погромче; "
-        "громче сделай пожалуйста",
-    "тише":
-        "потише; сделай немного потише; убавь громкость; снизь звук; звук тише; сделай тише звук; "
-        "опусти громкость; уменьши звук; слишком громко; можно потише; звук убавь; сделай музыку тише; "
-        "опусти звук; снизь громкость чуть чуть",
-    "без звука":
-        "выключи звук; звук выключи; убери звук; отключи звук; вырубить звук; замьють",
-    "громкость 50":
-        "звук 50; поставь звук на 50; громкость пятьдесят; сделай звук на пятьдесят процентов; "
-        "громкость на половину; сделай громкость наполовину; убавь громкость до 50; "
-        "поставь громкость 50 процентов",
-    "громче на 20":
-        "прибавь громкость на 20; сделай громче на двадцать процентов; увеличь звук на 20",
-    "субтитры":
-        "включи сабы; выключи титры; субтитры включи; покажи субтитры; сабы; добавь субтитры",
-    "следующее видео":
-        "следующий ролик; включи следующий ролик; следующая серия; включи следующую серию; следующий видос; "
-        "видео следующее; давай следующее видео; включи другой ролик следующий; следующий трек; "
-        "переключи на следующее видео",
-    "видео сначала":
-        "начни видео сначала; ролик сначала; в начало ролика; включи фильм сначала",
-    "сверни окно":
-        "спрячь окно; скрой окно; окно сверни; свернуть окно; спрячь это окно; сверни это окно; "
-        "спрячь окошко; окно скрой",
-    "разверни окно":
-        "раскрой окно; развернуть окно; окно разверни; верни окно",
-    "сверни все":
-        "спрячь все окна; скрой все; сверни всё; все окна сверни; покажи рабочий стол; "
-        "сверни все окна пожалуйста; убери все окна; скрой все окна",
-    "верни окна":
-        "верни все окна; восстанови окна; разверни все окна; верни все",
-    "другое окно":
-        "переключись на другое окно; окно другое; открой другое окно",
-    "на второй монитор":
-        "перекинь окно на второй экран; окно на второй монитор; на втором мониторе открой это окно; "
-        "закинь это на второй монитор; перетащи окно на 2 монитор; отправь на второй экран; "
-        "кинь окно на второй монитор; окно на второй экран; перенеси это окно на второй монитор",
-    "перенеси хром на второй монитор":
-        "хром на второй экран; закинь хром на второй монитор; на второй монитор хром перенеси; "
-        "хочу хром на втором мониторе; перенеси браузер на второй экран",
-    "скриншот":
-        "сделай скрин; заскринь; сфоткай экран; сделай скрин шот; снимок экрана сделай; скрин экрана",
-    "закрой вкладку":
-        "вкладку закрой; закрыть вкладку; закрой в кладку; убери вкладку; закрой эту вкладочку; "
-        "закрой вкладку пожалуйста; закрывай вкладку; вкладку убери; закрой текущую вкладку",
-    "верни вкладку":
-        "восстанови вкладку; верни закрытую вкладку; верни вкладочку; верни последнюю вкладку",
-    "новая вкладка":
-        "создай вкладку; новую вкладку; открой новую вкладочку; сделай новую вкладку; "
-        "еще одну вкладку открой; вкладку новую; открой еще вкладку; нужна новая вкладка; "
-        "новую вкладочку сделай",
-    "следующая вкладка":
-        "след вкладка; вкладку следующую; переключи вкладку вперед; переключись на следующую вкладку; "
-        "дальше вкладку; перейди на следующую вкладку; следующую вкладку открой; "
-        "листни на следующую вкладку",
-    "предыдущая вкладка":
-        "прошлая вкладка; вернись на прошлую вкладку; вкладку назад; переключись на предыдущую вкладку",
-    "обнови страницу":
-        "обновить; страницу обнови; обнови сайт; перезагрузи страничку; обнови вкладочку; "
-        "обнови страничку пожалуйста; перезагрузи страницу; обнови ее",
-    "вернись назад":
-        "страницу назад; назад на страницу; вернись на прошлую страницу; предыдущую страницу",
-    "листай вниз":
-        "пролистай вниз; прокрути ниже; скролль вниз; листай ниже; вниз страницу; крути вниз; листни вниз; "
-        "прокрути вниз; крути ниже; листай страницу вниз; пролистни вниз",
-    "листай вверх":
-        "пролистай выше; прокрути страницу вверх; скролль вверх; наверх",
-    "увеличь":
-        "сделай страницу крупнее; страницу больше; увеличь масштаб; сделай покрупнее; приблизь",
-    "уменьши":
-        "сделай страницу мельче; страницу меньше; уменьши страничку; отдали",
-    "история":
-        "история браузера; покажи мою историю; открой историю браузера",
-    "открой ютуб":
-        "включи ютубчик; ютуб открой; зайди на ютуб; хочу ютуб; открой ю туб; запусти youtube; "
-        "открой мне ютуб плиз; я хочу посмотреть ютуб; открой пожалуйста ютуб; давай ютуб; ютуб включи; "
-        "перейди в ютуб; открой сайт ютуба",
-    "открой дискорд":
-        "дискорд; запусти дискорт; зайди в дискорд; вруби дискорд; дискорд запусти; дискорд открой; "
-        "включи мне дискорд; покажи дискорд; нужен дискорд",
-    "открой доту":
-        "поиграть в доту; запусти доту два; хочу поиграть в доту; включи доту; дота 2; доту запусти; "
-        "запускай доту; погнали в доту; поиграем в дота 2",
-    "открой проводник":
-        "проводник; открой папки; покажи проводник; запусти проводник",
-    "открой загрузки":
-        "покажи загрузки; открой папку загрузок; загрузки открой; где мои загрузки; открой мои загрузки; "
-        "загрузки; зайди в загрузки",
-    "открой chess.com":
-        "открой шахматы; хочу поиграть в шахматы; зайди на chess com; открой чесс ком",
-    "выключи компьютер через 1 час":
-        "через час выключи комп; выключи комп через час; вырубай комп через час; "
-        "выключи компьютер через один час; через 60 минут выключи пк; отключи компьютер через час",
-    "выключи компьютер":
-        "выруби компьютер; комп выключи; отключи комп; погаси компьютер",
-    "перезагрузи компьютер":
-        "перезапусти комп; комп перезагрузи; сделай перезагрузку компьютера",
-    "таймер на 20 минут":
-        "поставь таймер на двадцать минут; таймер 20 минут; засеки двадцать минут; "
-        "поставь мне на 20 минут таймер; минут на 20 таймер; заведи таймер на 20 минут",
-    "напомни через 20 минут позвонить":
-        "напомни позвонить через двадцать минут; напомни мне через 20 минут позвонить",
-    "прочитай заметки":
-        "что я записал; какие заметки; покажи заметки; прочти записи; зачитай заметки",
-    "режим кино":
-        "кино; включи кино; хочу смотреть кино; киношку",
-    "игровой режим":
-        "режим для игр; включи режим игр; хочу играть",
-    "":
-        "позвони маме; какая погода завтра; купить хлеб и молоко; не закрывай вкладку; закрой вкладку ютуб; "
-        "закрой все; удали файлы; выключи свет; не выключай комп; закрой хром полностью; сколько времени; "
-        "расскажи анекдот; открой дверь; открой договор клиента; включи кондиционер; "
-        "поставь будильник на семь; сохрани пароль; сверни горы; кто выиграл матч; отправь сообщение; "
-        "выключи; перезагрузи; увеличь зарплату; верни деньги; останови машину; громкий сосед; второй раз; "
-        "мама сказала вынести мусор; где мой телефон; следующий понедельник; прошлый год; "
-        "включи свет в комнате; компьютер сломался; выключи комп если я усну; спокойной ночи; звук мотора; "
-        "включи свет; закрой окно на кухне; закажи пиццу; я пошел спать; почему так долго; "
-        "как выключить комп; сделай уроки; какой сегодня день; помоги мне; назад дороги нет; "
-        "мой сосед громкий; где ключи; поставь чайник; сколько минут варить яйца",
-    "назад на 30 секунд":
-        "мотни на тридцать секунд назад; отмотай полминуты; назад 30 секунд; "
-        "перемотай ролик назад на 30 секунд",
-    "вперед на 2 минуты":
-        "перемотай две минуты; на пару минут вперед; промотай 2 минуты вперед; перемотай на 2 минутки",
-    "громкость 30":
-        "громкость тридцать; поставь звук на тридцать; сделай громкость на 30 процентов; звук 30 процентов",
-    "громкость 25":
-        "громкость двадцать пять; звук на двадцать пять",
-    "перенеси дискорд на второй монитор":
-        "дискорд на второй монитор; закинь дискорд на второй экран; "
-        "можешь перенести дискорд на второй монитор; дискорд перекинь на второй моник",
-    "открой стим":
-        "стим запусти; хочу зайти в стим; открой steam; вруби стим",
-    "открой корзину":
-        "корзина; покажи корзину; открой мусорку",
-    "открой настройки":
-        "настройки; открой параметры; зайди в настройки компьютера",
-    "выключи компьютер через 30 минут":
-        "выключи комп через полчаса; через полчаса выруби комп; через тридцать минут выключи компьютер; "
-        "выключи через 30 минут компьютер",
-    "таймер на 5 минут":
-        "таймер пять минут; поставь таймер пять минут; засеки пять минут; через 5 минут таймер",
-    "таймер на 90 минут":
-        "таймер на полтора часа; таймер на 1 час 30 минут; поставь таймер на один час тридцать минут",
-}
+# Настоящие функции: в тестах вместо них заглушки
+BROWSER_WINDOW, ACTIVE_WINDOW, START_TIMER = app.browser_window, app.active_window, app.start_timer
 
 
 class Test(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        for name in ("press", "powershell", "os.startfile", "subprocess.run", "threading.Timer", "ctypes.windll", "browser_window", "active_window", "windows"):
+        for name in ("press", "powershell", "os.startfile", "subprocess.run", "start_timer", "ctypes.windll", "browser_window",
+                     "active_window", "windows"):
             p = patch(f"{app.__name__}.{name}")
             setattr(self, name.split(".")[-1], p.start())
             self.addCleanup(p.stop)
-        for name, value in {"DIR": Path(folder.name), "SHORTCUTS": [(Path(folder.name), "*")]}.items():
+        for name, value in {"DIR": Path(folder.name), "SHORTCUTS": [(Path(folder.name), "*")], "store_apps": dict, "asked": None}.items():
             p = patch.object(app, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -227,7 +51,7 @@ class Test(unittest.TestCase):
             self.assertIn("отмени", app.command(text))
             self.assertEqual(self.run.call_args[0][0], ["shutdown", *args])
         self.run.reset_mock()
-        for bad in ("", "выключи", "выключи музыку", "открой сейф", "выключи компьютер через 99 часов", "выключи компьютер через никогда"):
+        for bad in ("", "выключи", "выключи музыку", "открой сейф", "выключи компьютер, если я усну", "выключи компьютер через 99 часов", "выключи компьютер через никогда"):
             app.command(bad)
         self.run.assert_not_called()
 
@@ -251,6 +75,7 @@ class Test(unittest.TestCase):
                           "открой вкладку чесс точка ком": "https://chess.com",
                           "открой в браузере вкладку faceit": "https://www.faceit.com",
                           "зайди на твич": "https://www.twitch.tv",
+                          "открой ютубчик": "https://www.youtube.com",
                           "открой сайт абракадабра": "https://www.google.com/search?q=" + app.quote_plus("абракадабра")}.items():
             app.command(text)
             self.startfile.assert_called_with(url)
@@ -275,14 +100,18 @@ class Test(unittest.TestCase):
         self.browser_window.return_value = None
         self.assertIn("Не нашёл", app.command("закрой вкладку"))
         self.windll.user32.PostMessageW.assert_not_called()
+        (app.DIR / "Google Chrome.lnk").touch()
+        app.command("открой вкладку")  # браузер закрыт, поэтому открываем его
+        self.startfile.assert_called_with(app.DIR / "Google Chrome.lnk")
 
     def test_phrases(self):
-        tables = [app.KEYS, app.WINDOW, app.FULLSCREEN, app.POWER, app.SKIP_AD, app.MODES, app.PLAYER, app.NOTES]
+        tables = [app.KEYS, app.WINDOW, app.FULLSCREEN, app.POWER, app.SKIP_AD, app.MODES, app.SUBTITLES, app.RESTART, app.NOTES,
+                  app.CANCEL, app.NO_TIMER, app.LOCK]
         words = [word for table in tables for word in table]
         self.assertEqual(len(words), len(set(words)), "одна фраза в двух таблицах")
         for word in [*words, *app.APPS, *app.SITES]:
             self.assertEqual(word, word.strip().lower().replace("ё", "е"))
-        with patch.object(app, "find_shortcut", return_value="ярлык"), patch.object(app.time, "sleep"):
+        with patch.object(app, "find_program", return_value=("имя", "ярлык")), patch.object(app.time, "sleep"):
             buttons = [text for groups in app.PANELS.values() for items in groups.values() for _, text in items]
             for word in [*buttons, *(text for text, _ in app.catalog())]:
                 app.execute(word)  # кнопка с неизвестной командой упадёт с Unclear
@@ -326,10 +155,17 @@ class Test(unittest.TestCase):
             self.windll.user32.PostMessageW.assert_called_with(window, 0x112, 0xF060, 0)
         self.windll.user32.PostMessageW.reset_mock()
         for text in ("закрой ea", "закрой вкладку ютуб", "закрой стим"):
-            self.assertIn("Не нашёл", app.command(text))
+            self.assertRegex(app.command(text), "Не нашёл|Не вижу")
         self.active_window.return_value = None
         self.assertIn("Нет", app.command("закрой окно"))
+        for text in ("закрой это", "закрой", "закрепи вкладку"):
+            app.command(text)
         self.windll.user32.PostMessageW.assert_not_called()
+        self.windows.return_value, self.browser_window.return_value = [(2, "Discord | Друзья - Google Chrome")], 2
+        app.command("закрой дискорд")  # открыт сайтом: закрываем вкладку, а не весь браузер
+        self.windll.user32.PostMessageW.assert_called_once_with(2, 0x112, 34015, 0)
+        self.windll.user32.PostMessageW.return_value = 0
+        self.assertIn("администратора", app.command("закрой хром"))
 
     def test_skip_ad(self):
         self.browser_window.return_value = 42
@@ -337,21 +173,25 @@ class Test(unittest.TestCase):
         script, window = self.powershell.call_args[0]
         self.assertIn("-match 'ytp-(skip-ad|ad-skip)-button'", script)
         self.assertEqual(window, "42")
-        self.powershell.side_effect = app.subprocess.CalledProcessError(3, "powershell")
+        self.powershell.return_value = False
         self.assertIn("нет", app.command("пропусти рекламу"))
 
-    def test_fullscreen(self):
+    @patch(f"{app.__name__}.time.sleep")
+    def test_fullscreen(self, sleep):
         post, style = self.windll.user32.PostMessageW, self.windll.user32.GetWindowLongW
+        self.windll.user32.MapVirtualKeyW.return_value = 1
         self.browser_window.return_value = 42
         style.return_value = 0x16CF0000  # обычное окно
         self.assertIn("не включён", app.command("обратно"))
         self.windows.return_value = [(42, "Котики - YouTube - Google Chrome")]
-        self.assertEqual(app.command("Во весь экран"), "Готово")
+        self.assertEqual(app.command("Во весь экран"), "Готово")  # клавиша F не помогла, нажали кнопку плеера
+        self.assertEqual([call[0][1:3] for call in post.call_args_list], [(0x100, 0x46), (0x101, 0x46)])
         self.assertIn("ytp-fullscreen-button", self.powershell.call_args[0][0])
-        post.assert_not_called()
+        post.reset_mock()
         self.windows.return_value = [(42, "Chess.com - Google Chrome")]
+        self.powershell.return_value = False  # видео в другой вкладке: «f» попала бы в текст на странице
         app.command("во весь экран")
-        self.powershell.assert_called_once()
+        self.powershell.assert_called_with(app.PLAYING, "Chess.com - Google Chrome")
         post.assert_called_once_with(42, 0x112, 34030, 0)
         style.return_value = 0x16000000  # на весь экран
         self.assertIn("Уже", app.command("на весь экран"))
@@ -359,60 +199,120 @@ class Test(unittest.TestCase):
         app.command("выйди из полного экрана")
         self.assertEqual(post.call_count, 2)
 
-    def test_guess(self):
-        for text, phrase in {"вкладку следующую": "следующая вкладка", "перелистни на следующую вкладку": "следующая вкладка",
-                             "след вкладка": "следующая вкладка", "следущая вкладка": "следующая вкладка",
-                             "закрыть вкладку": "закрой вкладку", "вкладку закрой": "закрой вкладку",
-                             "сделай видео на весь экран": "на весь экран", "весь экран": "во весь экран",
-                             "выйти из полного экрана": "выйди из полного экрана", "пропускай рекламу": "пропусти рекламу",
-                             "открой дискорт": "открой дискорд", "ютуб": "открой ютуб", "открой мой стим": "открой стим",
-                             "страницу обнови": "обнови страницу", "сделай погромче звук": "погромче"}.items():
-            with self.subTest(text):
-                said = app.guess(text)
-                self.assertIsNotNone(said)
-                tables = {**app.KEYS, **app.WINDOW, **app.FULLSCREEN, **dict.fromkeys(app.SKIP_AD, "ad")}
-                self.assertEqual(tables.get(said, said), tables.get(phrase, phrase))
-        for text in ("купить молоко", "не закрывай вкладку", "закрой вкладку ютуб", "выключи", "выключи компьютор",
-                     "перезагрузи", "закрой игрушку", "открой сейф", "закрой окошко", "", "на"):
-            with self.subTest(text):
-                self.assertIsNone(app.guess(text))
-        self.assertEqual(app.command("Ну давай вкладку следующую"), "Понял как «следующая вкладка». Готово")
+    def test_understand(self):
+        for text, phrase in {"вкладку следующую": "следующая вкладка", "следущая вкладка": "следующая вкладка", "весь экран": "во весь экран",
+                             "громкость сорок пять": "громкость 45", "выруби комп через час двадцать": "выключи компьютер через 1 час 20 минут",
+                             "открой стим сверни все": "открой стим и сверни все", "буквы слишком маленькие": "увеличь шрифт"}.items():
+            self.assertEqual(app.understand(text), (phrase, 1), text)
+        for text in ("купить молоко", "не закрывай вкладку", "выключи", "открой сейф", "", "на"):
+            self.assertLess(app.understand(text)[1], 0.75, text)
+        self.assertEqual(app.command("Перелистни на следующую вкладку"), "Готово")
+        self.assertEqual(app.command("Включи мне погромче звук бро"), "Понял как «погромче звук». Готово")
         app.command("Сири, можешь открыть-ка мне пожалуйста ютуб")
         self.startfile.assert_called_once_with("https://www.youtube.com")
-        app.command("хочу посмотреть твич")
-        self.startfile.assert_called_with("https://www.twitch.tv")
         for text in ("запиши закрой вкладку следующую", "напечатай ну давай на весь экран"):  # чужой текст не трогаем
             self.assertNotIn("Понял как", app.command(text))
         self.assertEqual(self.powershell.call_args[0][1], "ну давай на весь экран")
         self.run.assert_not_called()
 
-    def test_said(self):
-        for name in ("Google Chrome", "Discord", "Dota 2", "Steam"):
+    def test_confirm(self):
+        post, said = self.windll.user32.PostMessageW, "Открой то что закрыл"
+        self.assertEqual(app.command("да"), "Не знаю команду: да")  # ни о чём не спрашивали
+        self.assertEqual(app.command(said), "Не уверен. Верни вкладку? Скажи: да")
+        post.assert_not_called()
+        self.assertEqual(app.command("Нет."), "Ладно")
+        app.command(said)
+        app.command("пауза")  # другая команда снимает вопрос
+        app.command("да")
+        post.assert_not_called()
+        app.command(said)
+        app.command("Нет, закрой вкладку")
+        post.assert_called_once_with(self.browser_window.return_value, 0x112, 34015, 0)
+        post.reset_mock()
+        self.assertEqual(app.command(said + " и погромче звук бро"), "Готово. Не уверен. Верни вкладку? Скажи: да")
+        self.assertEqual(app.command("Да, верни."), "Готово")
+        self.assertEqual(app.command(said), "Готово")  # запомнил
+        self.assertEqual([call[0][2] for call in post.call_args_list], [34028, 34028])
+        app.command("абракадабра")
+        app.command("да")
+        self.startfile.assert_called_once_with("https://www.google.com/search?q=" + app.quote_plus("абракадабра"))
+        app.command("включи мистера биста")
+        app.command("да")
+        self.assertIn("youtube.com/results", self.startfile.call_args[0][0])
+        app.command("выключи комп если я усну")
+        self.run.assert_not_called()
+        app.command("да")
+        self.assertEqual(self.run.call_args[0][0][:2], ["shutdown", "/s"])
+        self.assertEqual(list(app.learned()), ["открой то что закрыл"])  # выключение не запоминаем
+        (app.DIR / "learned.json").write_text("испорчен", "utf-8")
+        self.assertEqual(app.command("пауза"), "Готово")
+
+    def test_find_program(self):
+        for name in ("Microsoft Excel", "Adobe Photoshop 2025", "Internet Explorer", "Soft"):
             (app.DIR / f"{name}.lnk").touch()
-        (app.DIR / "notes.txt").write_text("2026-12-31 10:00  молоко", "utf-8")
+        with patch.object(app, "store_apps", return_value={"Spotify": "shell:AppsFolder\\Spotify!App"}):
+            for name, found in {"эксель": "Microsoft Excel", "фотошоп": "Adobe Photoshop 2025", "спотифай": "Spotify", "soft": "Soft"}.items():
+                self.assertEqual(app.find_program(name)[0], found)
+            app.command("открой фотошоп")  # это программа, а не папка с фото
+            self.startfile.assert_called_with(app.DIR / "Adobe Photoshop 2025.lnk")
+            app.command("открой спотифай")
+            self.startfile.assert_called_with("shell:AppsFolder\\Spotify!App")
+            for name in ("свет", "дверь", "сейф", ""):
+                self.assertIsNone(app.find_program(name))
+
+    def test_windows(self):
+        """Всплывашка «Закладка добавлена» и окно самого VISOR командам не цель."""
         user32 = self.windll.user32
+        user32.IsIconic.return_value = False
+        user32.GetWindow.side_effect = lambda window, _: window == 1
+        self.windows.return_value = [(1, "Закладка добавлена"), (2, "Вкладка - Google Chrome")]
+        with patch.object(app, "program", return_value="chrome.exe"):
+            self.assertEqual(BROWSER_WINDOW(), 2)
+        user32.GetForegroundWindow.return_value = 9
+
+        def owner(window, pid):
+            pid._obj.value = app.os.getpid() if window == 9 else 0
+
+        user32.GetWindowThreadProcessId.side_effect = owner
+        self.assertEqual(ACTIVE_WINDOW(), 1)
+        user32.SetForegroundWindow.assert_called_once_with(1)
+
+    def test_said(self):
+        """Каждая фраза из phrases.txt делает то же, что её команда. После «-» фразы, на которые VISOR ничего не делает."""
+        for name in {*app.APPS.values()} - {"Telegram"}:  # установлено всё, кроме Телеграма: он откроется сайтом
+            if ":" not in name:
+                (app.DIR / f"{name}.lnk").touch()
+        user32, timer = self.windll.user32, threading.Timer(9, print)
         user32.MapVirtualKeyW.return_value = 1
         user32.IsIconic.return_value = False
         self.windows.return_value = [(1, "Discord"), (2, "Котики - YouTube - Google Chrome"), (3, "Steam")]
         self.browser_window.return_value, self.active_window.return_value = 2, 3
+        notes = app.DIR / "notes.txt"
 
         def effects(text):
             """Что команда сделала бы с ПК."""
+            app.asked = None
+            notes.write_text("2026-12-31 10:00  молоко\n", "utf-8")
             answer = app.command(text)
-            done = [mock.call_args_list[:] for mock in mocks]
+            done = [mock.call_args_list[:] for mock in mocks] + [notes.read_text("utf-8")[25:].strip()[18:]]
             for mock in mocks:
                 mock.reset_mock()
             return done if any(done) else "заметки" if "Последние заметки" in answer else None
 
-        with patch.object(app.time, "sleep"), patch.object(app, "move_window", return_value="") as move:
-            mocks = (self.press, self.powershell, self.startfile, self.run, self.Timer, user32.PostMessageW, user32.LockWorkStation, move)
-            for wanted, texts in SAID.items():
+        same = {"друг": "втор", "сосед": "втор", "перв": "главн", "основн": "главн"}  # когда мониторов два
+        move = Mock(return_value="Перенёс")
+        with (patch.object(app.time, "sleep"), patch.object(app, "move_window", lambda window, where: move(window, same.get(where, where))),
+              patch.object(timer, "cancel") as cancel, patch.object(app.threading, "enumerate", return_value=[timer])):
+            mocks = (self.press, self.powershell, self.startfile, self.run, self.start_timer, user32.PostMessageW, user32.LockWorkStation, move, cancel)
+            for line in Path(__file__).with_name("phrases.txt").read_text("utf-8").splitlines():
+                wanted, texts = line.split(" = ")
                 user32.GetWindowLongW.return_value = 0 if wanted == "обратно" else 0xC00000
-                expected = effects(wanted) if wanted else None
-                self.assertEqual(expected is None, not wanted, wanted)
+                expected = effects(wanted) if wanted != "-" else None
+                self.assertEqual(expected is None, wanted == "-", wanted)
                 for text in texts.split("; "):
-                    with self.subTest(text):
-                        self.assertEqual(effects(text), expected)
+                    if effects(text) != expected:
+                        with self.subTest(text):
+                            self.fail(f"это не «{wanted}»: {app.command(text)}")
 
     def test_split(self):
         for text, parts in {"Сири, открой ютуб и сделай погромче": ["открой ютуб", "сделай погромче"],
@@ -484,31 +384,38 @@ class Test(unittest.TestCase):
         app.command("разверни окно")
         user32.PostMessageW.assert_called_with(1, 0x112, 0xF120, 0)
 
-    def test_player(self):
+    def test_rewind(self):
         post = self.windll.user32.PostMessageW
         self.windll.user32.MapVirtualKeyW.return_value = 1
         self.browser_window.return_value = 42
+        self.windows.return_value = [(42, "Фильм - Кинопоиск - Google Chrome")]
+        for text, seconds in {"перемотай на 30 секунд": 30, "назад на минуту": -60, "вперед на 10 секунд": 10, "отмотай на 20 секунд": -20,
+                              "перемотай видео назад": -10, "перемотай на полминуты назад": -30, "мотни на 45": 45, "включи видео сначала": -86400}.items():
+            self.assertEqual(app.command(text), "Готово", text)
+            script, value = self.powershell.call_args[0]
+            self.assertEqual((script, float(value)), (app.SHIFT, seconds), text)
+        post.assert_not_called()
+        for text, code in {"назад": 33000, "вперёд": 33001}.items():  # не на Ютубе это страница, а не видео
+            app.command(text)
+            post.assert_called_with(42, 0x112, code, 0)
+        post.reset_mock()
+        self.powershell.return_value = False  # Windows не видит видео
+        self.assertIn("Не нашёл", app.command("перемотай на 30 секунд"))
+        self.assertIn("только на Ютубе", app.command("субтитры"))
+        post.assert_not_called()
         self.windows.return_value = [(42, "Котики - YouTube - Google Chrome")]
-        for text, keys in {"перемотай на 30 секунд": (0x4C, 3), "назад на минуту": (0x4A, 6), "вперед на 10 секунд": (0x4C, 1),
-                           "отмотай на 20 секунд": (0x4A, 2), "перемотай видео назад": (0x4A, 1), "перемотай на полминуты назад": (0x4A, 3),
-                           "вперёд": (0x4C, 1), "субтитры": (0x43, 1), "включи видео сначала": (0x30, 1)}.items():
+        for text, keys in {"перемотай на 30 секунд": (0x4C, 3), "назад на минуту": (0x4A, 6), "назад": (0x4A, 1), "субтитры": (0x43, 1)}.items():
             post.reset_mock()
             self.assertEqual(app.command(text), "Готово", text)
             self.assertEqual((post.call_args[0][2], post.call_count / 2), keys, text)
-        post.reset_mock()
-        self.windows.return_value = [(42, "Почта - Google Chrome")]
-        self.assertIn("не Ютуб", app.command("перемотай на 30 секунд"))
-        post.assert_not_called()
 
     def test_remind_and_notes(self):
         for text in ("напомни через 20 минут проверить духовку и суп", "Напомни мне проверить духовку и суп через 20 минут"):
-            self.assertIn("20 мин", app.command(text))
-            seconds, ring, (message,) = self.Timer.call_args[0]
-            self.assertEqual((seconds, ring), (1200, app.ring))
-            self.assertEqual(message, "проверить духовку и суп")
-        self.Timer.reset_mock()
+            self.assertIn("20 минут", app.command(text))
+            self.start_timer.assert_called_with(1200, "проверить духовку и суп")
+        self.start_timer.reset_mock()
         self.assertIn("Не понял", app.command("напомни завтра позвонить"))
-        self.Timer.assert_not_called()
+        self.start_timer.assert_not_called()
         self.assertIn("нет", app.command("прочитай заметки"))
         app.command("запиши купить молоко")
         app.command("запиши позвонить")
@@ -525,14 +432,21 @@ class Test(unittest.TestCase):
         self.assertEqual([call[0][0] for call in self.press.call_args_list], [0xAE] * 50 + [0xAF] * 15)
 
     def test_timer(self):
-        for text, seconds in {"таймер на 20 минут": 1200, "таймер на минуту": 60, "таймер на полчаса": 1800,
-                              "таймер на 1 час 20 минут": 4800, "таймер на 1,5 часа": 5400, "таймер на полтора часа": 5400}.items():
-            app.command(text)
-            self.assertEqual(self.Timer.call_args[0][0], seconds, text)
-        self.Timer.reset_mock()
-        for text in ("таймер", "таймер на много часов", "таймер на 999 часов"):
-            self.assertIn("Не понял", app.command(text))
-        self.Timer.assert_not_called()
+        for text, seconds in {"таймер на 20 минут": 1200, "таймер на минуту": 60, "таймер на полчаса": 1800, "таймер на 1 час 20 минут": 4800,
+                              "таймер на 1,5 часа": 5400, "таймер на полтора часа": 5400, "таймер на час двадцать": 4800, "таймер на 5": 300,
+                              "таймер на сто двадцать минут": 7200, "поставь таймер минут на сорок": 2400, "таймер на минуту тридцать": 90,
+                              "таймер на два с половиной часа": 9000}.items():
+            self.assertEqual(app.command(text), "Таймер на " + app.spoken(seconds), text)
+            self.start_timer.assert_called_with(seconds)
+        self.start_timer.reset_mock()
+        for text in ("таймер", "поставь таймер"):
+            self.assertIn("Не понял время", app.command(text))
+        app.command("таймер на 999 часов")
+        self.start_timer.assert_not_called()
+        self.assertEqual([app.spoken(seconds) for seconds in (3600, 7260, 1260, 75.4)], ["1 час", "2 часа 1 минуту", "21 минуту", "1 минуту 15 секунд"])
+        self.assertEqual(app.command("отмени таймер"), "Таймеров нет")
+        START_TIMER(100)
+        self.assertEqual(app.command("отмени таймер"), "Таймер отменён")
 
     def test_server(self):
         server = app.make_server("127.0.0.1", 0, "k" * 16)
