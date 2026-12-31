@@ -523,6 +523,7 @@ h2{margin:0;padding:24px 20px 10px;font-size:18px;font-weight:400;color:#a09c96}
 #keys{border-top:0}
 .grid button{background:#0b0b0b;color:inherit;min-height:76px;padding:0 20px;text-align:left}
 .grid button:active{background:#c8101a}
+.grid button:last-child:nth-child(odd){grid-column:1/-1}
 .shoot{position:relative;display:block;margin:0 20px 10px;padding:18px 20px;background:#c8101a;color:#f4f1ec}
 .shoot input{position:absolute;inset:0;height:100%;margin:0;opacity:0}
 .shoot:focus-within{outline:3px solid #f4f1ec;outline-offset:-3px}
@@ -561,7 +562,7 @@ function button(box, label, text) {
   const b = document.createElement("button");
   b.textContent = label; b.onclick = () => say(text); $(box).append(b);
 }
-for (const text of ["Пауза", "Без звука", "Назад", "Дальше", "Тише", "Громче"]) button("keys", text, text);
+for (const text of ["Пауза", "Без звука", "Назад", "Дальше", "Тише", "Громче", "Пропусти рекламу"]) button("keys", text, text);
 for (const text of TAB_NAMES) button("tabs", text[0].toUpperCase() + text.slice(1), text);
 for (const name of OPEN_NAMES) button("open", name[0].toUpperCase() + name.slice(1), "Открой " + name);
 document.forms[0].onsubmit = e => { e.preventDefault(); say($("text").value); };
