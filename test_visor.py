@@ -98,7 +98,9 @@ class Test(unittest.TestCase):
         self.assertEqual(len(words), len(set(words)), "одна фраза в двух таблицах")
         for word in [*words, *app.APPS, *app.SITES]:
             self.assertEqual(word, word.strip().lower().replace("ё", "е"))
-        self.assertTrue(all(name in app.APPS or name in app.SITES or app.site_url(name) for name in app.BUTTONS))
+        with patch.object(app, "find_shortcut", return_value="ярлык"), patch.object(app.time, "sleep"):
+            for word in [*sum(app.PANELS.values(), []), *(text for text, _ in app.catalog())]:
+                app.execute(word)  # кнопка с неизвестной командой упадёт с Unclear
         for word in app.WINDOW:  # каждую фразу должно быть слышно целиком, после всех замен
             self.assertEqual(app.command(word), "Готово", word)
             self.assertEqual(self.windll.user32.PostMessageW.call_args[0][2], app.WINDOW[word], word)

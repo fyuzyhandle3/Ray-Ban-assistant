@@ -39,9 +39,17 @@ def phrases(table):
     return {phrase: action for action, line in table.items() for phrase in line.split(", ")}
 
 
-# Кнопки «Открыть» на странице, голосом можно открыть и всё остальное
-BUTTONS = ("ютуб", "музыку", "браузер", "проводник", "дискорд", "стим", "фейсит", "chess.com", "контру", "доту",
-           "валорант", "фортнайт", "роблокс", "почту", "загрузки", "фото")
+# Разделы страницы на телефоне. Остальные команды находит поиск, в нём есть всё
+PANELS = {
+    "Видео": "пауза, пропусти рекламу, во весь экран, обратно, тише, громче, "
+             "предыдущий трек, следующий трек, без звука, режим кино".split(", "),
+    "Окна": "сверни все, верни окна, сверни окно, разверни окно, на второй монитор, на главный монитор, "
+            "другое окно, скриншот".split(", "),
+    "Браузер": "предыдущая вкладка, следующая вкладка, закрой вкладку, верни вкладку, новая вкладка, обнови страницу, "
+               "листай вверх, листай вниз, уменьши, увеличь, вернись назад, история".split(", "),
+    "Открыть": ["открой " + name for name in "ютуб, музыку, браузер, проводник, дискорд, стим, фейсит, chess.com, контру, доту, "
+                "валорант, фортнайт, роблокс, почту, загрузки, фото".split(", ")] + ["игровой режим"],
+}
 
 # "имя ярлыка, программа .exe, путь или адрес Windows": "что говоришь"
 APPS = phrases({
@@ -184,8 +192,8 @@ FILLER = r"(?:сири|привет|визор|эй|ну|давай|слушай
 FREE_TEXT = ("запиши", "напечатай", "найди", "переведи")  # после них идёт любой текст, его не делим и не меняем
 # Перед числом не делим: «таймер на 1 час и 20 минут»
 NEXT = r"(?:[,;.]?\s(?:(?:и|а)\s)?(?:потом|затем|после этого)\s|[,;.]?\s(?:и|а также)\s|[,;.]\s)(?!\d|котор)"
-MOVE = (r"(?:перенеси|перенести|перемести|переместить|перекинь|передвинь|перетащи|закинь|отправь|поставь)"
-        r"(?: (.+?))? на (перв|главн|основн|втор|друг|сосед|лев|прав)\w* (?:мон|экран|диспле)\w*(?: (.+))?")
+MOVE = (r"(?:(?:перенеси|перенести|перемести|переместить|перекинь|передвинь|перетащи|закинь|отправь|поставь)"
+        r"(?: (.+?))? )?на (перв|главн|основн|втор|друг|сосед|лев|прав)\w* (?:мон|экран|диспле)\w*(?: (.+))?")
 STOP = set("в во на и с со к из до мне ну давай пожалуйста сделай поставь можешь хочу надо чтобы "
            "сейчас быстро там тут мой мою мои сайт программу приложение игру папку".split())
 
@@ -224,7 +232,6 @@ KEYS = phrases({
 
 # номер команды окна. До 0xF000: внутри Chromium (chrome/app/chrome_command_ids.h), дальше: системные, для активного окна
 # shortcut: вкладки только в браузерах на Chromium, для Firefox понадобятся сочетания клавиш
-TAB_BUTTONS = ("закрой вкладку", "верни вкладку", "предыдущая вкладка", "следующая вкладка", "новая вкладка", "обнови страницу")
 WINDOW = phrases({
     34015: "закрой вкладку",
     34028: "верни вкладку, верни закрытую вкладку, закрытая вкладка",
@@ -736,45 +743,66 @@ def save_media(stream, size, show):
     return "Фото сохранено на компьютер, вставляй через Ctrl+V"
 
 
-PAGE = """<!doctype html><html lang="ru"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>VISOR</title>
+def catalog():
+    """Все команды для поиска: [команда, все её названия]."""
+    found = {}
+    for table, prefix in ((KEYS, ""), (WINDOW, ""), (FULLSCREEN, ""), (MODES, ""), (APPS, "открой "),
+                          (SITES, "открой сайт "), (POWER, "")):
+        for phrase, action in table.items():
+            found.setdefault((id(table), action), (prefix, []))[1].append(phrase)
+    return [[prefix + names[0], ", ".join(names)] for prefix, names in found.values()] + [
+        [SKIP_AD[0], ", ".join(SKIP_AD)], ["на второй монитор", "перенеси окно на другой экран"],
+        ["на главный монитор", "перенеси окно на первый экран"], ["громкость 50", "звук"],
+        ["таймер на 20 минут", "засеки время"], ["отмени", "отмени выключение компьютера"]]
+
+
+PAGE = r"""<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>VISOR</title>
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box;border-radius:0}
-body{margin:0 auto;max-width:480px;background:#0b0b0b;color:#f4f1ec;font:18px "Avenir Next",Bahnschrift,sans-serif}
-header{background:#c8101a;padding:max(20px,env(safe-area-inset-top)) 20px 14px}
-h1{margin:0;font:700 76px/.85 "DIN Condensed","Bahnschrift Condensed",Impact,sans-serif}
-#status{margin:10px 0 0}
-h2{margin:0;padding:24px 20px 10px;font-size:18px;font-weight:400;color:#a09c96}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#383634;border:solid #383634;border-width:1px 0}
-#keys{border-top:0}
-.grid button{background:#0b0b0b;color:inherit;min-height:76px;padding:0 20px;text-align:left}
+[hidden]{display:none!important}
+body{margin:0 auto;max-width:480px;padding-bottom:calc(64px + env(safe-area-inset-bottom));background:#0b0b0b;color:#f4f1ec;font:18px "Avenir Next",Bahnschrift,sans-serif}
+button,input{font:inherit;border:0;-webkit-appearance:none;appearance:none;touch-action:manipulation}
+header{position:sticky;top:0;z-index:1;background:#c8101a;padding:max(12px,env(safe-area-inset-top)) 16px 14px}
+.top{display:flex;align-items:center;gap:16px;min-height:64px}
+h1{margin:0;font:700 52px/1 "DIN Condensed","Bahnschrift Condensed",Impact,sans-serif}
+#status{flex:1;margin:0;font-size:16px;line-height:1.25}
+form{display:flex;margin-top:8px}
+#text{flex:1;min-width:0;padding:13px 14px;background:#0b0b0b;color:#f4f1ec}
+#text::placeholder{color:#a09c96;opacity:1}
+form button{padding:0 16px;background:#f4f1ec;color:#0b0b0b}
+h2{margin:0;padding:24px 16px 10px;font-size:18px;font-weight:400;color:#a09c96}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#383634;border-bottom:1px solid #383634}
+.grid button{background:#0b0b0b;color:inherit;min-height:76px;padding:0 16px;text-align:left}
 .grid button:active{background:#c8101a}
 .grid button:last-child:nth-child(odd){grid-column:1/-1}
-.shoot{position:relative;display:block;margin:0 20px 10px;padding:18px 20px;background:#c8101a;color:#f4f1ec}
-.shoot input{position:absolute;inset:0;height:100%;margin:0;opacity:0}
+nav{position:fixed;bottom:0;left:0;right:0;max-width:480px;margin:0 auto;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#0b0b0b;border-top:1px solid #383634;padding-bottom:env(safe-area-inset-bottom)}
+nav button{min-height:60px;padding:0;background:none;color:#f4f1ec;font-size:15px}
+nav [aria-current=true]{background:#c8101a}
+.shoot{position:relative;display:block;margin:0 16px 10px;padding:22px 16px;background:#c8101a}
+.shoot input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}
 .shoot:focus-within{outline:3px solid #f4f1ec;outline-offset:-3px}
-button,input{font:inherit;border:0;-webkit-appearance:none;appearance:none}
-form,.field{display:block;padding:22px 20px 0}
-label{color:#a09c96}
-input{display:block;width:100%;margin-top:6px;padding:12px 0;background:none;color:#f4f1ec;border-bottom:2px solid #f4f1ec}
-form button{font:inherit;background:#c8101a;color:#f4f1ec;border:0;padding:14px 20px}
-form button{width:100%;margin-top:14px;text-align:left}
-#url{font-size:16px;border-color:#383634}
+.field{display:block;padding:22px 16px 0;color:#a09c96}
+#url{display:block;width:100%;margin-top:6px;padding:12px 0;background:none;color:#f4f1ec;font-size:16px;border-bottom:2px solid #383634}
 :focus-visible{outline:3px solid #f4f1ec;outline-offset:-3px}
 </style>
-<header><h1>VISOR</h1><p id="status" role="status">Связь есть</p></header>
-<div id="keys" class="grid"></div>
-<h2>Снять и сохранить на компьютер</h2>
+<header>
+<div class="top"><h1>VISOR</h1><p id="status" role="status">Связь есть</p></div>
+<form><input id="text" type="search" enterkeyhint="send" autocomplete="off" aria-label="Команда или поиск" placeholder="Команда или поиск"><button>Отправить</button></form>
+</header>
+<main>
+<section id="results" hidden><h2 id="found"></h2><div class="grid"></div></section>
+<section id="photo" hidden><h2>Снять и сохранить на компьютер</h2>
 <label class="shoot">Снять фото<input type="file" accept="image/*" capture="environment"></label>
 <label class="shoot">Снять видео<input type="file" accept="video/*" capture="environment"></label>
 <label class="shoot">Отправить снимки с очков<input type="file" accept="image/*,video/*" multiple></label>
-<h2>Браузер</h2><div id="tabs" class="grid"></div>
-<h2>Открыть на компьютере</h2><div id="open" class="grid"></div>
-<form><label>Команда<input id="text" autocomplete="off"></label><button>Отправить</button></form>
-<label class="field">Адрес для «Команд»: выдели и скопируй<input id="url" readonly></label>
+<label class="field">Адрес для «Команд»: выдели и скопируй<input id="url" readonly></label></section>
+</main>
+<nav aria-label="Разделы"></nav>
 <script>
-const $ = id => document.getElementById(id);
+const $ = id => document.getElementById(id), PANELS = PANELS_JSON, CATALOG = CATALOG_JSON;
+const nav = document.querySelector("nav"), search = $("text"), results = $("results");
 $("url").value = location.href + "cmd";
 async function send(path, body) {
   $("status").textContent = "Отправляю…";
@@ -785,17 +813,46 @@ async function send(path, body) {
   } catch { $("status").textContent = "Нет связи с компьютером"; }
 }
 const say = text => send("cmd", JSON.stringify({text}));
-function button(box, label, text) {
-  const b = document.createElement("button");
-  b.textContent = label; b.onclick = () => say(text); $(box).append(b);
+function button(text) {
+  const b = document.createElement("button"), label = text.replace(/^открой /, "");
+  b.textContent = label[0].toUpperCase() + label.slice(1);
+  b.onclick = () => say(text);
+  return b;
 }
-for (const text of ["Пауза", "Без звука", "Назад", "Дальше", "Тише", "Громче", "Во весь экран", "Обратно", "Пропусти рекламу"]) button("keys", text, text);
-for (const text of TAB_NAMES) button("tabs", text[0].toUpperCase() + text.slice(1), text);
-for (const name of OPEN_NAMES) button("open", name[0].toUpperCase() + name.slice(1), "Открой " + name);
-document.forms[0].onsubmit = e => { e.preventDefault(); say($("text").value); };
+const sections = {};
+for (const [title, texts] of Object.entries(PANELS)) {
+  const section = document.createElement("section"), grid = document.createElement("div");
+  grid.className = "grid"; grid.append(...texts.map(button)); section.append(grid);
+  document.querySelector("main").append(section);
+  sections[title] = section;
+}
+sections["Фото"] = $("photo");
+let current = localStorage.panel in sections ? localStorage.panel : Object.keys(sections)[0];
+function show() {
+  const words = search.value.toLowerCase().replaceAll("ё", "е").split(/\s+/).filter(Boolean);
+  results.hidden = !words.length;
+  for (const title in sections) sections[title].hidden = words.length > 0 || title !== current;
+  for (const b of nav.children) b.setAttribute("aria-current", b.textContent === current);
+  if (!words.length) return;
+  const found = CATALOG.filter(([text, names]) => words.every(word => (text + " " + names).includes(word)));
+  $("found").textContent = found.length ? "Найдено: " + found.length : "Кнопки нет. Нажми «Отправить», компьютер попробует понять сам";
+  results.querySelector(".grid").replaceChildren(...found.map(([text]) => button(text)));
+}
+for (const title in sections) {
+  const b = document.createElement("button");
+  b.textContent = title;
+  b.onclick = () => { localStorage.panel = current = title; search.value = ""; show(); scrollTo(0, 0); };
+  nav.append(b);
+}
+search.oninput = show;
+document.forms[0].onsubmit = e => {
+  e.preventDefault();
+  if (!search.value.trim()) return;
+  say(search.value); search.value = ""; search.blur(); show();
+};
+show();
 async function shoot(e) {
   const files = [...e.target.files];
-  scrollTo(0, 0);  // статус вверху страницы
   let saved = 0;
   for (const file of files) if (await sendFile(files.length > 1 ? "save" : "photo", file)) saved++;
   if (files.length > 1) $("status").textContent = `Сохранено на компьютер: ${saved} из ${files.length}`;
@@ -817,8 +874,8 @@ async function sendFile(path, file) {
   } catch { $("status").textContent = "Не смог прочитать файл"; }
 }
 for (const input of document.querySelectorAll(".shoot input")) input.onchange = shoot;
-</script></html>""".replace("OPEN_NAMES", json.dumps(BUTTONS, ensure_ascii=False)).replace(
-    "TAB_NAMES", json.dumps(TAB_BUTTONS, ensure_ascii=False))
+</script></html>""".replace("PANELS_JSON", json.dumps(PANELS, ensure_ascii=False)).replace(
+    "CATALOG_JSON", json.dumps(catalog(), ensure_ascii=False))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -947,6 +1004,35 @@ def show_window(server):
     history.insert("end", "Жду команды с айфона")
     tk.Label(right, text="Не показывай QR-код и адреса: с ними можно управлять этим компьютером.",
              bg=BLACK, fg=GREY).grid(row=5, column=0, columnspan=2, sticky="w", pady=(gap // 2, 0))
+
+    side = tk.Frame(root, bg=BLACK, pady=gap)
+    side.pack(side="left", fill="y", padx=(0, gap))
+    tk.Label(side, text="Команды: двойной щелчок выполнит", bg=BLACK, fg=GREY).pack(anchor="w")
+    commands = tk.Listbox(side, width=32, bg=BLACK, fg=WHITE, relief="flat", bd=0, activestyle="none", selectbackground=RED,
+                          selectforeground=WHITE, highlightthickness=1, highlightbackground=BLACK, highlightcolor=WHITE)
+    commands.pack(fill="both", expand=True)
+    shown = sum(PANELS.values(), [])
+    for title, texts in {**PANELS, "Ещё": [text for text, _ in catalog() if text not in shown]}.items():
+        commands.insert("end", title.upper())
+        commands.itemconfig("end", fg=GREY)
+        commands.insert("end", *("  " + text for text in texts))
+
+    def run(_):
+        text = commands.get("active")
+        if not text.startswith("  "):  # заголовок раздела
+            return
+
+        def work():
+            try:
+                answer = command(text)
+            except Exception as error:
+                answer = f"Ошибка: {error!r}"
+            server.log.put(f"{text.strip()} → {answer}")
+
+        threading.Thread(target=work, daemon=True).start()
+
+    commands.bind("<Double-Button-1>", run)
+    commands.bind("<Return>", run)
 
     root.update()
     root.minsize(root.winfo_reqwidth(), root.winfo_reqheight())
