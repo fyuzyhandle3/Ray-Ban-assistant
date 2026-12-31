@@ -211,7 +211,6 @@ WINDOW = phrases({
     33002: "обнови страницу, обнови, обнови вкладку, перезагрузи страницу",
     34000: "новое окно, открой новое окно, открой новое окно браузера",
     34001: "инкогнито, открой инкогнито, режим инкогнито, открой режим инкогнито",
-    34030: "полный экран, на весь экран, выйди из полного экрана",
     35000: "добавь в закладки, сохрани в закладки",
     38001: "увеличь, увеличь масштаб, увеличь страницу, крупнее",
     38003: "уменьши, уменьши масштаб, уменьши страницу, мельче",
@@ -222,6 +221,13 @@ WINDOW = phrases({
     0xF060: "закрой окно, закрой программу, закрой игру",
     0xF020: "сверни окно, сверни, сверни программу, сверни игру",
     0xF030: "разверни окно, разверни",
+})
+FULLSCREEN = phrases({
+    True: "во весь экран, на весь экран, полный экран, включи полный экран, полноэкранный режим, "
+          "включи полноэкранный режим, разверни на весь экран, разверни во весь экран, открой на весь экран, "
+          "открой во весь экран, разверни видео",
+    False: "обратно, выйди, выйди из полного экрана, выйди из полноэкранного режима, убери полный экран, "
+           "выключи полный экран, обычный экран, сверни видео",
 })
 POWER = phrases({
     "/s": "выключи компьютер, выключи комп, выключи пк",
@@ -291,7 +297,7 @@ def powershell(script, value):
 
 
 # Кнопку ищем по классу из вёрстки YouTube, поэтому язык сайта не важен. Ждём её до 8 секунд: она появляется не сразу.
-SKIP_AD = """
+CLICK = """
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $window = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$env:VISOR)
 $buttons = New-Object Windows.Automation.PropertyCondition(
@@ -299,7 +305,7 @@ $buttons = New-Object Windows.Automation.PropertyCondition(
 $end = (Get-Date).AddSeconds(8)
 do {
     foreach ($button in $window.FindAll('Descendants', $buttons)) {
-        if ($button.Current.ClassName -match 'ytp-(skip-ad|ad-skip)-button') {
+        if ($button.Current.ClassName -match 'BUTTON') {
             $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
             exit 0
         }
@@ -310,14 +316,24 @@ exit 3
 """
 
 
-def skip_ad(window):
+def click_youtube(window, button):
+    """Нажать кнопку плеера YouTube. False, если она так и не появилась."""
     try:
-        powershell(SKIP_AD, str(window))
+        powershell(CLICK.replace("BUTTON", button), str(window))
     except subprocess.CalledProcessError as error:
         if error.returncode != 3:
             raise
-        return "Кнопки «Пропустить» нет: рекламы нет или её нельзя пропустить"
-    return "Пропустил"
+        return False
+    return True
+
+
+def fullscreen(window, on):
+    if on == (not ctypes.windll.user32.GetWindowLongW(window, -16) & 0xC00000):  # без заголовка = уже на весь экран
+        return "Уже на весь экран" if on else "Полный экран не включён"
+    # На YouTube разворачиваем само видео, на других сайтах окно браузера, как F11. Выход общий: IDC_FULLSCREEN.
+    if not (on and "YouTube" in dict(windows()).get(window, "") and click_youtube(window, "ytp-fullscreen-button")):
+        ctypes.windll.user32.PostMessageW(window, 0x112, 34030, 0)
+    return "Готово"
 
 
 def ring():
@@ -409,7 +425,14 @@ def command(text):
         return "Готово"
     if said in ("пропусти рекламу", "пропустить рекламу", "пропусти", "скипни рекламу", "скипни", "убери рекламу"):
         window = browser_window()
-        return skip_ad(window) if window else "Не нашёл открытый браузер"
+        if not window:
+            return "Не нашёл открытый браузер"
+        if click_youtube(window, "ytp-(skip-ad|ad-skip)-button"):
+            return "Пропустил"
+        return "Кнопки «Пропустить» нет: рекламы нет или её нельзя пропустить"
+    if said in FULLSCREEN:
+        window = browser_window()
+        return fullscreen(window, FULLSCREEN[said]) if window else "Не нашёл открытый браузер"
     volume = re.fullmatch(r"(?:сделай |поставь )?громкость (?:на )?(\d{1,3})(?: ?%| процент\w*)?", said)
     if volume:  # одно нажатие меняет громкость на 2%
         level = min(int(volume[1]), 100)
@@ -562,7 +585,7 @@ function button(box, label, text) {
   const b = document.createElement("button");
   b.textContent = label; b.onclick = () => say(text); $(box).append(b);
 }
-for (const text of ["Пауза", "Без звука", "Назад", "Дальше", "Тише", "Громче", "Пропусти рекламу"]) button("keys", text, text);
+for (const text of ["Пауза", "Без звука", "Назад", "Дальше", "Тише", "Громче", "Во весь экран", "Обратно", "Пропусти рекламу"]) button("keys", text, text);
 for (const text of TAB_NAMES) button("tabs", text[0].toUpperCase() + text.slice(1), text);
 for (const name of OPEN_NAMES) button("open", name[0].toUpperCase() + name.slice(1), "Открой " + name);
 document.forms[0].onsubmit = e => { e.preventDefault(); say($("text").value); };

@@ -93,7 +93,7 @@ class Test(unittest.TestCase):
         self.windll.user32.PostMessageW.assert_not_called()
 
     def test_phrases(self):
-        tables = [app.KEYS, app.WINDOW, app.POWER]
+        tables = [app.KEYS, app.WINDOW, app.FULLSCREEN, app.POWER]
         words = [word for table in tables for word in table]
         self.assertEqual(len(words), len(set(words)), "одна фраза в двух таблицах")
         for word in [*words, *app.APPS, *app.SITES]:
@@ -146,9 +146,30 @@ class Test(unittest.TestCase):
     def test_skip_ad(self):
         self.browser_window.return_value = 42
         self.assertEqual(app.command("Пропусти рекламу."), "Пропустил")
-        self.powershell.assert_called_once_with(app.SKIP_AD, "42")
+        script, window = self.powershell.call_args[0]
+        self.assertIn("-match 'ytp-(skip-ad|ad-skip)-button'", script)
+        self.assertEqual(window, "42")
         self.powershell.side_effect = app.subprocess.CalledProcessError(3, "powershell")
         self.assertIn("нет", app.command("пропусти рекламу"))
+
+    def test_fullscreen(self):
+        post, style = self.windll.user32.PostMessageW, self.windll.user32.GetWindowLongW
+        self.browser_window.return_value = 42
+        style.return_value = 0x16CF0000  # обычное окно
+        self.assertIn("не включён", app.command("обратно"))
+        self.windows.return_value = [(42, "Котики - YouTube - Google Chrome")]
+        self.assertEqual(app.command("Во весь экран"), "Готово")
+        self.assertIn("ytp-fullscreen-button", self.powershell.call_args[0][0])
+        post.assert_not_called()
+        self.windows.return_value = [(42, "Chess.com - Google Chrome")]
+        app.command("во весь экран")
+        self.powershell.assert_called_once()
+        post.assert_called_once_with(42, 0x112, 34030, 0)
+        style.return_value = 0x16000000  # на весь экран
+        self.assertIn("Уже", app.command("на весь экран"))
+        post.assert_called_once()
+        app.command("выйди из полного экрана")
+        self.assertEqual(post.call_count, 2)
 
     def test_volume(self):
         app.command("громкость на 30%")
