@@ -41,11 +41,14 @@ class Test(unittest.TestCase):
         app.command("Напечатай Привет, Мир")
         self.assertEqual(self.powershell.call_args[0][1], "Привет, Мир")
         self.run.assert_not_called()
-        app.command("Выключи компьютер")
-        self.run.assert_called_once()
-        for bad in ("", "выключи", "выключи музыку", "открой сейф"):
+        for text, args in {"Выключи компьютер": ["/s", "/t", "60"], "выключи комп через полчаса": ["/s", "/t", "1800"],
+                           "перезагрузи компьютер через 1 час и 20 минут": ["/r", "/t", "4800"]}.items():
+            self.assertIn("отмени", app.command(text))
+            self.assertEqual(self.run.call_args[0][0], ["shutdown", *args])
+        self.run.reset_mock()
+        for bad in ("", "выключи", "выключи музыку", "открой сейф", "выключи компьютер через 99 часов", "выключи компьютер через никогда"):
             app.command(bad)
-        self.run.assert_called_once()
+        self.run.assert_not_called()
 
     def test_open_shortcut(self):
         for name in ("Steam Support.url", "Steam.lnk", "FACEIT AC.lnk", "Uninstall Zoom.lnk", "Dota 2.txt"):
@@ -93,7 +96,7 @@ class Test(unittest.TestCase):
         self.windll.user32.PostMessageW.assert_not_called()
 
     def test_phrases(self):
-        tables = [app.KEYS, app.WINDOW, app.FULLSCREEN, app.POWER, app.SKIP_AD, app.MODES]
+        tables = [app.KEYS, app.WINDOW, app.FULLSCREEN, app.POWER, app.SKIP_AD, app.MODES, app.PLAYER, app.NOTES]
         words = [word for table in tables for word in table]
         self.assertEqual(len(words), len(set(words)), "одна фраза в двух таблицах")
         for word in [*words, *app.APPS, *app.SITES]:
@@ -270,6 +273,36 @@ class Test(unittest.TestCase):
         hidden.add(1)  # свернули мышкой
         app.command("разверни окно")
         user32.PostMessageW.assert_called_with(1, 0x112, 0xF120, 0)
+
+    def test_player(self):
+        post = self.windll.user32.PostMessageW
+        self.windll.user32.MapVirtualKeyW.return_value = 1
+        self.browser_window.return_value = 42
+        self.windows.return_value = [(42, "Котики - YouTube - Google Chrome")]
+        for text, keys in {"перемотай на 30 секунд": (0x4C, 3), "назад на минуту": (0x4A, 6), "вперед на 10 секунд": (0x4C, 1),
+                           "отмотай на 20 секунд": (0x4A, 2), "перемотай видео назад": (0x4A, 1), "перемотай на полминуты назад": (0x4A, 3),
+                           "вперёд": (0x4C, 1), "субтитры": (0x43, 1), "включи видео сначала": (0x30, 1)}.items():
+            post.reset_mock()
+            self.assertEqual(app.command(text), "Готово", text)
+            self.assertEqual((post.call_args[0][2], post.call_count / 2), keys, text)
+        post.reset_mock()
+        self.windows.return_value = [(42, "Почта - Google Chrome")]
+        self.assertIn("не Ютуб", app.command("перемотай на 30 секунд"))
+        post.assert_not_called()
+
+    def test_remind_and_notes(self):
+        for text in ("напомни через 20 минут проверить духовку и суп", "Напомни мне проверить духовку и суп через 20 минут"):
+            self.assertIn("20 мин", app.command(text))
+            seconds, ring, (message,) = self.Timer.call_args[0]
+            self.assertEqual((seconds, ring), (1200, app.ring))
+            self.assertEqual(message, "проверить духовку и суп")
+        self.Timer.reset_mock()
+        self.assertIn("Не понял", app.command("напомни завтра позвонить"))
+        self.Timer.assert_not_called()
+        self.assertIn("нет", app.command("прочитай заметки"))
+        app.command("запиши купить молоко")
+        app.command("запиши позвонить")
+        self.assertEqual(app.command("прочитай заметки"), "Последние заметки: купить молоко; позвонить")
 
     def test_pick_monitor(self):
         main, left, right = screens = [((x, 0, x + 100, 100), None, x == 0) for x in (0, -100, 100)]

@@ -41,8 +41,8 @@ def phrases(table):
 
 # Разделы страницы на телефоне. Остальные команды находит поиск, в нём есть всё
 PANELS = {
-    "Видео": "пауза, пропусти рекламу, во весь экран, обратно, тише, громче, "
-             "предыдущий трек, следующий трек, без звука, режим кино".split(", "),
+    "Видео": "пауза, пропусти рекламу, назад на 10 секунд, вперед на 10 секунд, во весь экран, обратно, "
+             "тише, громче, субтитры, следующее видео, без звука, режим кино".split(", "),
     "Окна": "сверни все, верни окна, сверни окно, разверни окно, на второй монитор, на главный монитор, "
             "другое окно, скриншот".split(", "),
     "Браузер": "предыдущая вкладка, следующая вкладка, закрой вкладку, верни вкладку, новая вкладка, обнови страницу, "
@@ -187,9 +187,10 @@ VERBS = phrases({
     "запиши": "запиши, записать, запомни",
     "напечатай": "напечатай, напечатать, напиши, написать",
     "переведи": "переведи, перевести",
+    "напомни": "напомни, напомнить",
 })
 FILLER = r"(?:сири|привет|визор|эй|ну|давай|слушай|пожалуйста|можешь|можно|хочу|я|надо|нужно|мне|а|так|ок|окей|сначала|потом|затем)"
-FREE_TEXT = ("запиши", "напечатай", "найди", "переведи")  # после них идёт любой текст, его не делим и не меняем
+FREE_TEXT = ("запиши", "напечатай", "найди", "переведи", "напомни")  # после них идёт любой текст, его не делим и не меняем
 # Перед числом не делим: «таймер на 1 час и 20 минут»
 NEXT = r"(?:[,;.]?\s(?:(?:и|а)\s)?(?:потом|затем|после этого)\s|[,;.]?\s(?:и|а также)\s|[,;.]\s)(?!\d|котор)"
 MOVE = (r"(?:(?:перенеси|перенести|перемести|переместить|перекинь|передвинь|перетащи|закинь|отправь|поставь)"
@@ -208,8 +209,8 @@ SHORTCUTS = [  # (папка, шаблон): рабочий стол без вл
 KEYS = phrases({
     ((0xB3,), 1): "пауза, продолжи, стоп, играй, поставь на паузу, сними с паузы, выключи музыку, останови музыку, "
                   "останови, останови видео, выключи видео, поставь видео на паузу, продолжи видео",
-    ((0xB0,), 1): "дальше, следующий трек, следующая песня, следующую песню, включи следующую песню",
-    ((0xB1,), 1): "назад, предыдущий трек, предыдущая песня, предыдущую песню, включи предыдущую песню",
+    ((0xB0,), 1): "дальше, следующее видео, включи следующее видео, следующий трек, следующая песня, следующую песню, включи следующую песню",
+    ((0xB1,), 1): "назад, предыдущее видео, включи предыдущее видео, предыдущий трек, предыдущая песня, предыдущую песню, включи предыдущую песню",
     ((0xAF,), 5): "громче, сделай громче, погромче, погромче звук, музыку погромче, прибавь музыку, прибавь звук, прибавь громкость, увеличь громкость, плохо слышно",
     ((0xAE,), 5): "тише, сделай тише, потише, потише звук, музыку потише, убавь музыку, убавь звук, убавь громкость, уменьши громкость, слишком громко",
     ((0xAF,), 50): "громкость на максимум, максимальная громкость",
@@ -266,6 +267,16 @@ FULLSCREEN = phrases({
     False: "обратно, верни экран, верни обратно экран, выйди, выйди из полного экрана, выйди из полноэкранного режима, убери полный экран, "
            "выключи полный экран, обычный экран, сверни видео, маленький экран, уменьши видео",
 })
+# клавиша плеера YouTube: "что говоришь"
+PLAYER = phrases({
+    0x43: "субтитры, включи субтитры, выключи субтитры, убери субтитры",
+    0x30: "видео сначала, включи видео сначала, в начало видео",
+})
+SEEK = (r"(?:(перемотай|перемотать|промотай|мотай|отмотай|отмотать))?(?: ?видео)?(?: ?(вперед|назад))?"
+        r"(?: ?(на .+?))?(?: (вперед|назад))?")
+NOTES = ("прочитай заметки", "прочти заметки", "заметки", "мои заметки", "что в заметках", "какие у меня заметки")
+AFTER = (r"\s*\bчерез\s+(?:полчаса|полминуты|(?:\d+(?:[.,]\d+)?\s+)?(?:сек|мин|час)\w*"
+         r"(?:\s+(?:и\s+)?\d+\s+(?:сек|мин)\w*)?)")
 POWER = phrases({
     "/s": "выключи компьютер, выключи комп, выключи пк, выключить компьютер, выруби компьютер, выруби комп",
     "/r": "перезагрузи компьютер, перезагрузи комп, перезагрузи пк, перезапусти компьютер",
@@ -458,25 +469,45 @@ def fullscreen(window, on):
     return "Готово"
 
 
-def ring():
+def player_key(window, code, times=1):
+    """Нажать клавишу плеера прямо в окне браузера: фокус не меняется, игра не сворачивается."""
+    user32 = ctypes.windll.user32
+    if "YouTube" not in dict(windows()).get(window, ""):
+        return "Сейчас в браузере открыт не Ютуб"
+    scan = user32.MapVirtualKeyW(code, 0) << 16 | 1
+    for _ in range(times):
+        user32.PostMessageW(window, 0x100, code, scan)
+        user32.PostMessageW(window, 0x101, code, scan | 0xC0000000)
+    return "Готово"
+
+
+def ring(message):
     for _ in range(3):
         winsound.Beep(1000, 400)
-    ctypes.windll.user32.MessageBoxW(0, "Время вышло!", "Таймер", 0x11040)  # поверх всех окон
+    ctypes.windll.user32.MessageBoxW(0, message, "VISOR", 0x11040)  # поверх всех окон
 
 
-def start_timer(text):
+def duration(text):
+    """Секунды из «на 1 час 20 минут» или «через полчаса». None, если не понял или больше суток."""
     units = {"сек": 1, "мин": 60, "час": 3600}
-    found = re.findall(r"(\d+(?:[.,]\d+)?|\bна)\s+(сек|мин|час)", text)
-    seconds = sum((1 if n == "на" else float(n.replace(",", "."))) * units[u] for n, u in found)
+    found = re.findall(r"(\d+(?:[.,]\d+)?|\b(?:на|через))\s+(сек|мин|час)", text)
+    seconds = sum((1 if n in ("на", "через") else float(n.replace(",", "."))) * units[u] for n, u in found)
     if "полчаса" in text:
         seconds += 1800
-    if not 0 < seconds <= 86400:
-        return "Не понял время. Скажи, например: таймер на 20 минут"
+    if "полминуты" in text:
+        seconds += 30
+    return seconds if 0 < seconds <= 86400 else None
+
+
+def spoken(seconds):
+    return f"{seconds / 60:g} мин" if seconds >= 60 else f"{seconds:g} сек"
+
+
+def start_timer(seconds, message="Время вышло!"):
     # shortcut: таймер пропадёт, если закрыть программу; хранить в файле, если понадобятся долгие
-    timer = threading.Timer(seconds, ring)
+    timer = threading.Timer(seconds, ring, (message,))
     timer.daemon = True
     timer.start()
-    return f"Таймер на {seconds / 60:g} мин" if seconds >= 60 else f"Таймер на {seconds:g} сек"
 
 
 def find_shortcut(name):
@@ -535,7 +566,7 @@ def guess(said):
     heard = words(said)
     if not heard or "не" in heard:
         return None
-    known = {phrase: phrase for phrase in (*KEYS, *FULLSCREEN, *SKIP_AD, *MODES, *(p for p in WINDOW if WINDOW[p] != 0xF060))}
+    known = {phrase: phrase for phrase in (*KEYS, *FULLSCREEN, *PLAYER, *SKIP_AD, *NOTES, *MODES, *(p for p in WINDOW if WINDOW[p] != 0xF060))}
     for name in (*APPS, *SITES):
         known |= {name: "открой " + name, "открой " + name: "открой " + name}
     best, found = 0, None
@@ -672,13 +703,39 @@ def execute(text):
         ctypes.windll.user32.PostMessageW(window, 0x112, 0xF030 if resizing[1] == "разверни" else 0xF020, 0)
         return "Готово"
     if re.match(r"(?:(?:поставь|заведи|включи|запусти) )?(?:мне )?таймер|засеки", said):
-        return start_timer(said)
+        seconds = duration(said)
+        if not seconds:
+            return "Не понял время. Скажи, например: таймер на 20 минут"
+        start_timer(seconds)
+        return f"Таймер на {spoken(seconds)}"
+    seek = re.fullmatch(SEEK, said)
+    back = seek and (seek[2] or seek[4] or "") == "назад" or said.startswith("отмот")
+    if said in PLAYER or seek and (seek[1] or seek[2] or seek[4]) and (not seek[3] or duration(seek[3])):
+        window = browser_window()
+        if not window:
+            return "Не нашёл открытый браузер"
+        if said in PLAYER:
+            return player_key(window, PLAYER[said])
+        # J и L в плеере это 10 секунд назад и вперёд, больше часа за раз не мотаем
+        return player_key(window, 0x4A if back else 0x4C, min(360, max(1, round(duration(seek[3] or "на 10 сек") / 10))))
+    if said in NOTES:
+        try:
+            lines = (DIR / "notes.txt").read_text("utf-8").splitlines()[-5:]
+        except FileNotFoundError:
+            return "Заметок пока нет"
+        return "Последние заметки: " + "; ".join(line[18:] for line in lines)  # без даты в начале строки
     if said in ("заблокируй", "заблокируй компьютер"):
         ctypes.windll.user32.LockWorkStation()
         return "Заблокировал"
-    if said in POWER:
-        subprocess.run(["shutdown", POWER[said], "/t", "60"], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
-        return f"{'Выключу' if POWER[said] == '/s' else 'Перезагружу'} через минуту. Чтобы отменить, скажи: отмени"
+    power = re.sub(AFTER, "", said).strip()
+    if power in POWER:
+        seconds = 60 if power == said else duration(said)
+        if not seconds:
+            return "Не понял время. Скажи, например: выключи компьютер через час"
+        # Прошлое выключение отменяем, иначе Windows откажется назначить новое.
+        subprocess.run(["shutdown", "/a"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        subprocess.run(["shutdown", POWER[power], "/t", str(round(seconds))], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        return f"{'Выключу' if POWER[power] == '/s' else 'Перезагружу'} через {spoken(seconds)}. Чтобы отменить, скажи: отмени"
     if said in ("отмени", "отмена"):
         cancelled = subprocess.run(["shutdown", "/a"], capture_output=True,
                                    creationflags=subprocess.CREATE_NO_WINDOW).returncode == 0
@@ -710,6 +767,14 @@ def execute(text):
             raise Unclear(f"Не нашёл окно: {name}")
         ctypes.windll.user32.PostMessageW(window, 0x112, 0xF060, 0)  # как крестик: программа спросит про несохранённое
         return f"Закрываю {name}"
+    if verb == "напомни":
+        when = re.search(AFTER, rest, re.I)
+        seconds = when and duration(when[0].lower())
+        if not seconds:
+            return "Не понял, когда. Скажи, например: напомни через 20 минут проверить духовку"
+        message = " ".join((rest[:when.start()] + rest[when.end():]).split()).removeprefix("мне").strip(" ,") or "Время вышло!"
+        start_timer(seconds, message)
+        return f"Напомню через {spoken(seconds)}: {message}"
     if verb == "запиши":
         with open(DIR / "notes.txt", "a", encoding="utf-8") as notes:
             notes.write(f"{time.strftime('%Y-%m-%d %H:%M')}  {rest}\n")
@@ -766,13 +831,16 @@ def save_media(stream, size, show):
 def catalog():
     """Все команды для поиска: [команда, все её названия]."""
     found = {}
-    for table, prefix in ((KEYS, ""), (WINDOW, ""), (FULLSCREEN, ""), (MODES, ""), (APPS, "открой "),
+    for table, prefix in ((KEYS, ""), (PLAYER, ""), (WINDOW, ""), (FULLSCREEN, ""), (MODES, ""), (APPS, "открой "),
                           (SITES, "открой сайт "), (POWER, "")):
         for phrase, action in table.items():
             found.setdefault((id(table), action), (prefix, []))[1].append(phrase)
     return [[prefix + names[0], ", ".join(names)] for prefix, names in found.values()] + [
         [SKIP_AD[0], ", ".join(SKIP_AD)], ["на второй монитор", "перенеси окно на другой экран"],
         ["на главный монитор", "перенеси окно на первый экран"], ["громкость 50", "звук"],
+        ["вперед на 10 секунд", "перемотай видео"], ["назад на 10 секунд", "отмотай видео"],
+        ["вперед на 1 минуту", "перемотай видео"], ["назад на 1 минуту", "отмотай видео"], [NOTES[0], ", ".join(NOTES)],
+        ["выключи компьютер через 1 час", "сон"], ["напомни через 20 минут", "напоминание"],
         ["таймер на 20 минут", "засеки время"], ["отмени", "отмени выключение компьютера"]]
 
 
@@ -784,14 +852,14 @@ PAGE = r"""<!doctype html><html lang="ru"><meta charset="utf-8">
 [hidden]{display:none!important}
 body{margin:0 auto;max-width:480px;padding-bottom:calc(64px + env(safe-area-inset-bottom));background:#0b0b0b;color:#f4f1ec;font:18px "Avenir Next",Bahnschrift,sans-serif}
 button,input{font:inherit;border:0;-webkit-appearance:none;appearance:none;touch-action:manipulation}
-header{position:sticky;top:0;z-index:1;background:#c8101a;padding:max(12px,env(safe-area-inset-top)) 16px 14px}
-.top{display:flex;align-items:center;gap:16px;min-height:64px}
-h1{margin:0;font:700 52px/1 "DIN Condensed","Bahnschrift Condensed",Impact,sans-serif}
-#status{flex:1;margin:0;font-size:16px;line-height:1.25}
-form{display:flex;margin-top:8px}
-#text{flex:1;min-width:0;padding:13px 14px;background:#0b0b0b;color:#f4f1ec}
+header{position:sticky;top:0;z-index:1;background:#0b0b0b;border-bottom:1px solid #383634;padding-top:env(safe-area-inset-top)}
+.top{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 16px}
+h1{margin:0;padding:3px 7px 1px;background:#c8101a;font:700 19px/1 "DIN Condensed","Bahnschrift Condensed",Impact,sans-serif}
+#status{flex:1;margin:0;padding:4px 0;font-size:15px;line-height:1.2}
+form{display:flex}
+#text{flex:1;min-width:0;padding:11px 16px;background:#1b1a19;color:#f4f1ec}
 #text::placeholder{color:#a09c96;opacity:1}
-form button{padding:0 16px;background:#f4f1ec;color:#0b0b0b}
+form button{padding:0 16px;background:#c8101a;color:#f4f1ec}
 h2{margin:0;padding:24px 16px 10px;font-size:18px;font-weight:400;color:#a09c96}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#383634;border-bottom:1px solid #383634}
 .grid button{background:#0b0b0b;color:inherit;min-height:76px;padding:0 16px;text-align:left}
