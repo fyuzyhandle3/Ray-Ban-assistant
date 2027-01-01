@@ -180,7 +180,7 @@ class Test(unittest.TestCase):
     def test_fullscreen(self, sleep):
         post, style = self.windll.user32.PostMessageW, self.windll.user32.GetWindowLongW
         self.windll.user32.MapVirtualKeyW.return_value = 1
-        self.browser_window.return_value = 42
+        self.browser_window.return_value = self.windll.user32.GetForegroundWindow.return_value = 42
         style.return_value = 0x16CF0000  # обычное окно
         self.assertIn("не включён", app.command("обратно"))
         self.windows.return_value = [(42, "Котики - YouTube - Google Chrome")]
@@ -189,15 +189,20 @@ class Test(unittest.TestCase):
         self.assertIn("ytp-fullscreen-button", self.powershell.call_args[0][0])
         post.reset_mock()
         self.windows.return_value = [(42, "Chess.com - Google Chrome")]
-        self.powershell.return_value = False  # видео в другой вкладке: «f» попала бы в текст на странице
+        self.powershell.return_value = False  # плеера нет или открыто поле ввода: «f» попала бы в текст
         app.command("во весь экран")
-        self.powershell.assert_called_with(app.PLAYING, "Chess.com - Google Chrome")
+        self.powershell.assert_called_with(app.PLAYER, "42")
         post.assert_called_once_with(42, 0x112, 34030, 0)
         style.return_value = 0x16000000  # на весь экран
         self.assertIn("Уже", app.command("на весь экран"))
         post.assert_called_once()
         app.command("выйди из полного экрана")
         self.assertEqual(post.call_count, 2)
+        post.reset_mock()  # Киного: развёрнут браузер, а не видео, и впереди другое окно
+        self.powershell.return_value, self.windll.user32.GetForegroundWindow.return_value = True, 7
+        style.side_effect = [0x16000000, 0x16CF0000, 0x16000000]
+        self.assertEqual(app.command("во весь экран"), "Готово")
+        self.assertEqual([call[0][1:3] for call in post.call_args_list], [(0x112, 34030), (0x6, 1), (0x100, 0x46), (0x101, 0x46), (0x6, 0)])
 
     def test_understand(self):
         for text, phrase in {"вкладку следующую": "следующая вкладка", "следущая вкладка": "следующая вкладка", "весь экран": "во весь экран",
@@ -419,7 +424,7 @@ class Test(unittest.TestCase):
     def test_rewind(self):
         post = self.windll.user32.PostMessageW
         self.windll.user32.MapVirtualKeyW.return_value = 1
-        self.browser_window.return_value = 42
+        self.browser_window.return_value = self.windll.user32.GetForegroundWindow.return_value = 42
         self.windows.return_value = [(42, "Фильм - Кинопоиск - Google Chrome")]
         for text, seconds in {"перемотай на 30 секунд": 30, "назад на минуту": -60, "вперед на 10 секунд": 10, "отмотай на 20 секунд": -20,
                               "перемотай видео назад": -10, "перемотай на полминуты назад": -30, "мотни на 45": 45, "включи видео сначала": -86400}.items():

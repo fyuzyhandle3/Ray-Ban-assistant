@@ -3,6 +3,7 @@
 # dependencies = ["segno==1.6.6"]
 # ///
 """Голосовой пульт для ПК: очки -> айфон -> Wi-Fi -> этот компьютер. Запуск: uv run visor.py"""
+import contextlib
 import ctypes
 import functools
 import hmac
@@ -350,10 +351,11 @@ UNIT = r"(?:сек(?:унд\w*)?|мин(?:ут\w*)?|час(?:а|ов|у|ик\w*|
 TIME = rf"(?:\d+(?:[.,]\d+)?|{'|'.join(NUMBERS)}|пол(?:часа|минуты)|{UNIT}|с половиной|и(?= \w+ {UNIT}\b))(?!\w)"
 AFTER = rf"\s*(?:\b{UNIT} )?\bчерез(?: {TIME})+"  # «через 1 час 20 минут», «минут через сорок»
 
-FILLER = r"(?:сири|привет|визор|эй|ну|давай|слушай|пожалуйста|короче|типа|блин|плиз|можешь|можно|хочу|я|надо|нужно|нужен|нужна|мне|а|так|ок|окей|сначала(?! видео| ролик| включи$| начни$)|потом|затем)"
+FILLER = r"(?:вс[её](?=,)|сири|привет|визор|эй|ну|давай|слушай|пожалуйста|короче|типа|блин|плиз|можешь|можно|хочу|я|надо|нужно|нужен|нужна|мне|а|так|ок|окей|сначала(?! видео| ролик| включи$| начни$)|потом|затем)"
 FREE_TEXT = ("запиши", "напечатай", "найди", "переведи", "напомни")  # после них идёт любой текст, его не делим и не меняем
 # Перед числом и условием не делим: «таймер на 1 час и 20 минут», «выключи комп, если я усну»
-NEXT = rf"(?:[,;.]?\s(?:(?:и|а)\s)?(?:потом|затем|после этого)\s|[,;.]?\s(?:и|а также)\s|[,;.]\s)(?!\d|котор|если|когда|пока|чтоб|(?:{'|'.join(NUMBERS)})\b)"
+NEXT = (r"(?:[,;.]?\s(?:(?:и|а)\s)?(?:потом|затем|после этого)\s|[,;.]?\s(?:и|а также)\s|[,;.]\s)"
+        rf"(?!\d|котор|если|когда|пока\b|чтоб|(?:{'|'.join(NUMBERS)})\b|(?:на комп\w*|на пк|на ютубе|в браузере)\W*$)")
 SCREENS = {"перв": "первый", "главн": "главный", "основн": "основной", "втор": "второй", "друг": "другой",
            "сосед": "соседний", "лев": "левый", "прав": "правый"}
 MOVE = (r"(?:(?:перенеси|перенести|перемести|переместить|перекинь|передвинь|перетащи|закинь|отправь|поставь)"
@@ -375,7 +377,7 @@ FREE = [(re.compile(start, re.I), said) for start, said in {
     rf"(?:(?:{LOOK}|{SHOW})(?: мне)? )?(картинки) (.+)": "найди на {} {}",
     r"(?:(?:сделай|добавь|создай|запиши|занеси|внеси|закинь|напиши|поставь)(?: мне)? )?(?:нов(?:ую|ая) )?(?:заметк[ау]|в заметки)[:,]? (.+)": "запиши {}",
     r"(?:.* )?(погод[ау] в .+)": "найди {}",
-    r"(?:запиши|записать|запомни|запомнить)(?: мне| себе| пожалуйста| что| чтобы)+ (.+)": "запиши {}",
+    r"(?:запиши|записать|запомни|запомнить)(?:,? (?:мне|себе|пожалуйста|что|чтобы)\b)+,? (.+)": "запиши {}",
     r"(?:напечатай|напечатать|печатай|напиши|набери|введи|вбей|впиши)(?: мне| пожалуйста| текст| слово)* (.+)": "напечатай {}",
     r"(?:переведи|перевести|перевод)(?: мне| пожалуйста| слово| слова| фразу)* (.+)": "переведи {}",
     rf"{HOW} {IN_LANGUAGE} (?P<text>.+)": "переведи на {language} {text}",
@@ -409,7 +411,7 @@ SHORTCUTS = [  # (папка, шаблон): рабочий стол без вл
 KEYS = phrases({
     ((0xB3,), 1): "пауза, продолжи, стоп, играй, играй дальше, поставь на паузу, сними с паузы, включи видео, выключи музыку, "
                   "останови музыку, продолжи музыку, останови, останови видео, выключи видео, останови воспроизведение, включи видео дальше, поставь видео на паузу, продолжи видео",
-    ((0xB0,), 1): "дальше, следующее, следующее видео, включи следующее видео, другое видео, переключи видео, пропусти видео, "
+    ((0xB0,), 1): "дальше, следующее, следующее видео, включи следующее видео, другое видео, переключи видео, пропусти видео, пропусти титры, "
                   "следующий трек, следующая песня, следующую песню, включи следующую песню, другая песня, переключи песню, пропусти песню",
     ((0xB1,), 1): "предыдущее видео, включи предыдущее видео, верни предыдущее видео, предыдущий трек, предыдущая песня, "
                   "предыдущую песню, включи предыдущую песню, верни предыдущую песню, песню назад",
@@ -468,14 +470,14 @@ WINDOW = phrases({
     0xF060: "закрой окно, закрой программу, закрой игру, выключи программу, выключи игру, выйди из игры, выйди из программы",
     0xF020: "сверни окно, убери окно, окно вниз, опусти окно, сверни, сверни программу, убери программу, сверни игру",
     0xF030: "разверни окно, разверни, верни окно, верни программу, верни игру, верни свернутое окно, открой свернутое, разверни свернутое окно, верни окно обратно, открой окно обратно, "
-            "окно на весь экран, разверни окно на весь экран",
+            "окно на весь экран, разверни окно на весь экран, увеличь окно, увеличь окно на весь экран",
 })
 FULLSCREEN = phrases({
     True: "во весь экран, на весь экран, на полный экран, полный экран, на полный, увеличь на весь экран, включи полный экран, полноэкранный режим, "
           "включи полноэкранный режим, разверни на весь экран, разверни во весь экран, открой на весь экран, "
           "открой во весь экран, разверни видео, большой экран, увеличь экран, увеличь видео, растяни видео, фулскрин",
     False: "обратно, как было, не на весь экран, верни как было, верни видео обратно, верни экран, верни обратно экран, выйди, выйди из полного экрана, выйди из полноэкранного режима, "
-           "убери полный экран, отмени полный экран, хватит полного экрана, выключи полный экран, закрой полный экран, сверни полный экран, выключи полноэкранный режим, убери полноэкранный режим, "
+           "убери полный экран, отмени полный экран, хватит полного экрана, выключи полный экран, закрой полный экран, сними полный экран, сверни полный экран, выключи полноэкранный режим, убери полноэкранный режим, "
            "обычный экран, верни обычный экран, сверни видео, маленький экран, верни маленький экран, уменьши экран, уменьши видео",
 })
 SKIP_AD = ("пропусти рекламу", "пропусти", "скипни рекламу", "скипни", "скип", "убери рекламу", "промотай рекламу",
@@ -692,16 +694,16 @@ def powershell(script, value):
     return done.returncode == 0
 
 
-# Кнопку ищем по классу из вёрстки YouTube, поэтому язык сайта не важен. Ждём её до 8 секунд: она появляется не сразу.
+# Кнопку ищем по классу из вёрстки YouTube, поэтому язык сайта не важен, а на других сайтах по имени.
 CLICK = """
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $window = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$env:VISOR)
 $buttons = New-Object Windows.Automation.PropertyCondition(
     [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-$end = (Get-Date).AddSeconds(8)
+$end = (Get-Date).AddSeconds(WAIT)
 do {
     foreach ($button in $window.FindAll('Descendants', $buttons)) {
-        if ($button.Current.ClassName -match 'BUTTON') {
+        if ("$($button.Current.ClassName) $($button.Current.Name)" -match 'BUTTON') {
             $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
             exit 0
         }
@@ -719,11 +721,34 @@ $wait = [WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -
 $media = $wait.MakeGenericMethod($manager).Invoke($null, @($manager::RequestAsync())).Result.GetCurrentSession()
 if (-not $media) { exit 3 }
 """
-# Играет ли именно открытая вкладка: имя видео есть в заголовке окна
-PLAYING = MEDIA + """
-$type = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime]
-$title = $wait.MakeGenericMethod($type).Invoke($null, @($media.TryGetMediaPropertiesAsync())).Result.Title
-if (-not $title -or -not $env:VISOR.Contains($title)) { exit 3 }
+# Можно ли нажать F. В поле ввода клавиша напечатала бы букву. А на Киного и похожих сайтах плеер это отдельная страница
+# внутри страницы: пока фокус не в ней, клавишу она не услышит. Такую страницу узнаём по размеру и форме экрана.
+PLAYER = MEDIA + """
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+$ui = [Windows.Automation.AutomationElement]
+$window = $ui::FromHandle([IntPtr][long]$env:VISOR)
+$page = New-Object Windows.Automation.PropertyCondition($ui::AutomationIdProperty, 'RootWebArea')
+$focused = New-Object Windows.Automation.PropertyCondition($ui::HasKeyboardFocusProperty, $true)
+$end = (Get-Date).AddSeconds(5)
+while (-not ($pages = $window.FindAll('Descendants', $page)).Count) {
+    if ((Get-Date) -gt $end) { exit 3 }
+    Start-Sleep -Milliseconds 200
+}
+$player, $best, $all = $pages[0], 0, $pages[0].Current
+for ($i = 1; $i -lt $pages.Count; $i++) {
+    try {
+        $size = $pages[$i].Current.BoundingRectangle
+        if ($size.Width -lt 400 -or $size.Width -lt 1.2 * $size.Height -or $size.Width -gt 3 * $size.Height) { continue }
+        $score = if (-not $all.HasKeyboardFocus -and $pages[$i].FindFirst('Subtree', $focused)) { 1e6 }
+            elseif ($size.Width -gt 0.95 * $all.BoundingRectangle.Width -and $size.Height -gt 0.95 * $all.BoundingRectangle.Height) { 1 }  # реклама поверх сайта
+            else { $size.Width }
+        if ($score -gt $best) { $player, $best = $pages[$i], $score }
+    } catch { }  # рамка с рекламой успела исчезнуть
+}
+$focus, $text = $player.FindFirst('Subtree', $focused), $null
+if ($best -and $best -lt 1e6) { $player.SetFocus() }
+elseif (-not $focus -or $focus.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$text) -and
+    $text.DocumentRange.GetAttributeValue([Windows.Automation.TextPattern]::IsReadOnlyAttribute) -eq $false) { exit 3 }
 """
 SHIFT = MEDIA + """
 $line, $play = $media.GetTimelineProperties(), $media.GetPlaybackInfo()
@@ -738,12 +763,36 @@ if (-not $wait.MakeGenericMethod([bool]).Invoke($null, @($media.TryChangePlaybac
 """
 
 
+def click(window, button, wait=8):
+    """Нажать кнопку на странице. Ждём её до wait секунд: она появляется не сразу."""
+    return powershell(CLICK.replace("BUTTON", button).replace("WAIT", str(wait)), str(window))
+
+
 def on_youtube(window):
     return "YouTube" in dict(windows()).get(window, "")
 
 
+@contextlib.contextmanager
+def awake(window):
+    """Неактивный браузер теряет клавиши и не разворачивает видео. Говорим ему, что он активен (WM_ACTIVATE), потом возвращаем.
+
+    Вперёд окно не выходит, игра не сворачивается.
+    """
+    user32 = ctypes.windll.user32
+    behind = user32.GetForegroundWindow() != window
+    if behind:
+        user32.PostMessageW(window, 0x6, 1, 0)
+    try:
+        yield
+    finally:
+        if behind:
+            time.sleep(0.4)  # первую клавишу страница принимает не сразу
+            if user32.GetForegroundWindow() != window:
+                user32.PostMessageW(window, 0x6, 0, 0)
+
+
 def player_key(window, code, times=1):
-    """Нажать клавишу плеера прямо в окне браузера: фокус не меняется, игра не сворачивается."""
+    """Нажать клавишу плеера прямо в окне браузера."""
     user32 = ctypes.windll.user32
     scan = user32.MapVirtualKeyW(code, 0) << 16 | 1
     for _ in range(times):
@@ -756,17 +805,26 @@ def is_full(window):
 
 
 def fullscreen(window, on):
-    if on == is_full(window):
-        return "Уже на весь экран" if on else "Полный экран не включён"
-    # F разворачивает само видео в плеерах почти всех сайтов, но в другой вкладке буква попала бы в текст
-    if on and (on_youtube(window) or powershell(PLAYING, dict(windows()).get(window, ""))):
-        player_key(window, 0x46)
+    if not on:
+        return tell(window, 34030) if is_full(window) else "Полный экран не включён"
+    video = on_youtube(window) or powershell(PLAYER, str(window))
+    if is_full(window):
+        if not video:
+            return "Уже на весь экран"
+        tell(window, 34030)  # развёрнут мог быть только браузер, а просят видео
         for _ in range(10):
             time.sleep(0.1)
-            if is_full(window):
+            if not is_full(window):
+                break
+    if video:
+        with awake(window):
+            player_key(window, 0x46)  # F разворачивает само видео в плеерах почти всех сайтов
+            for _ in range(10):
+                time.sleep(0.1)
+                if is_full(window):
+                    return "Готово"
+            if click(window, r"ytp-fullscreen-button|full ?screen|(весь|полн\w+) экран|полноэкран", 8 if on_youtube(window) else 0):
                 return "Готово"
-        if on_youtube(window) and powershell(CLICK.replace("BUTTON", "ytp-fullscreen-button"), str(window)):
-            return "Готово"
     return tell(window, 34030)  # IDC_FULLSCREEN: окно браузера, как F11. Выход общий
 
 
@@ -778,7 +836,8 @@ def rewind(seconds):
     if not window or not on_youtube(window):
         return "Не нашёл видео, которое можно перемотать"
     # Запасной путь, J и L в плеере YouTube: 10 секунд назад и вперёд, больше часа за раз не мотаем
-    player_key(window, 0x4A if seconds < 0 else 0x4C, min(360, max(1, round(abs(seconds) / 10))))
+    with awake(window):
+        player_key(window, 0x4A if seconds < 0 else 0x4C, min(360, max(1, round(abs(seconds) / 10))))
     return "Готово"
 
 
@@ -938,7 +997,9 @@ def clean(text):
     for broken, word in {r"\bв кладк": "вкладк", r"\b(?:скрин шот|print screen)": "скриншот", r"\bю туб": "ютуб", r"\bfull screen": "фулскрин",
                          r"\bвовесь\b": "во весь", r"^(?:сделай )?снимок$": "скриншот",
                          r"\bпол (?=час|мин)": "пол", r"\bс (?:самого )?начала\b": "сначала",
-                         r"^в закладки$": "добавь в закладки"}.items():
+                         r"^в закладки$": "добавь в закладки", r"\b(?:что|как|чего|почему)[- ]то (?=тих|громк|мелк)": "слишком ",
+                         r"\b(тих\w*|громк\w*|мелк\w*) (?:что|как|чего|почему)[- ]то\b": r"слишком \1",
+                         r"\bне (?:рас|у)слыша(?=л)": "прослуша"}.items():
         text = re.sub(broken, word, text)
     return text
 
@@ -1082,7 +1143,8 @@ def measured(said):
     other = [word for word in rest(*move, "видео", "музыка", "обратно", "ютуб") if "мотай" not in move or word[0] != "?"]
     if move and "через" not in said and not other:
         far = duration(said, 1 if re.search(r"\b(?:на|вперед|назад) \d+$", said) else 0)
-        if far or "мотай" in move or set(heard) <= {"видео", "назад", "вперед"}:
+        bit = "листай" not in move and re.search(r"\b(?:чут|немно|слегка)", said)  # «верни чуть назад»: страницу чуть-чуть не вернуть
+        if far or bit or "мотай" in move or set(heard) <= {"видео", "назад", "вперед"}:
             back = "вперед" not in move and ({"назад", "верни", "вернись"} & move or "обратно" in heard)
             return f"{'назад' if back else 'вперед'} на {spoken(far or 10)}", 1
     return None
@@ -1091,7 +1153,9 @@ def measured(said):
 @functools.lru_cache(1000)  # длинная фраза проверяет одни и те же куски много раз
 def understand(said):
     """Фраза своими словами -> (известная команда, уверенность от 0 до 1)."""
-    said = digits(said)
+    said = digits(re.sub(r"[,.;:!?]+(?=\s|$)", "", said))
+    if any(word[0] != "?" for word in {*tokens(said)} - {"открой", "кино", "режим"}):  # «разверни кино»: само видео, а не режим кино
+        said = re.sub(r"\bкино(?:шк\w*)?\b(?! поиск)", "видео", said)
     said = re.sub(r"\b(?:([1-8]) вкладк\w*|вкладк\w* (?:номер )?([1-8])\b)",
                   lambda number: ORDINALS[int(number[1] or number[2]) - 1] + " вкладка", said)
     found = measured(said)
@@ -1125,7 +1189,7 @@ def kind(text):
 
 def free(text):
     """«забей в гугл рецепт борща» -> «найди на гугл рецепт борща»: команды, где дальше идёт любой текст. Или None."""
-    reminder = re.search(r"(?:(?:поставь|сделай|создай|добавь) )?(?:мне )?\bнапом[ин]\w*(?: мне| пожалуйста| что| чтобы)*", text, re.I)
+    reminder = re.search(r"(?:(?:поставь|сделай|создай|добавь) )?(?:мне )?\bнапом[ин]\w*(?:,? (?:мне|пожалуйста|что|чтобы)\b)*,?", text, re.I)
     if reminder and not tokens(clean(re.sub(AFTER, "", text[:reminder.start()], flags=re.I))):
         return "напомни " + " ".join((text[:reminder.start()] + text[reminder.end():]).split())
     for start, said in FREE + MAYBE_FREE:
@@ -1157,15 +1221,82 @@ def open_or_search(name):
     raise Unclear(f"Не нашёл на компьютере: {name}")
 
 
+ACTIONS = {phrase: action for phrase, action, _ in COMMANDS}
+BARE = LIGHT - {"открой", "играть", "переключи", "обратно", "вернись", "самый", "весь", "браузер"} | {"вкладка", "звук", "монитор"}  # «музыка» без глагола
+IN = r"(?:в|во|на|с|со|из|до|по|за|к|от|для|про)"
+TOGGLES = {ACTIONS[phrase] for phrase in ("пауза", "без звука", "субтитры")}  # второе нажатие вернёт всё обратно
+
+
+def does(said):
+    """Что делает фраза, если это команда: «погромче» и «плохо слышно» делают одно и то же. Или None."""
+    phrase, sure = (said, 1) if said in ACTIONS else understand(said) if len(said) < 200 else ("", 0)
+    return ACTIONS.get(phrase, phrase) if sure >= 0.75 else None
+
+
+def together(first, second, comma, listed):
+    """Две соседние части -> список команд. Запятая внутри одной просьбы её не делит: «стоп, музыка», «погромче, плохо слышно»."""
+    a, b = (digits(clean(part)).strip(" .!?") for part in (first, second))
+    names, both, one = {**APPS, **SITES}, [first, second], [f"{first} {second}"]
+
+    def orders(part):
+        return any(map(verb, part.split()))
+
+    def bare(part):  # просто предмет: «вкладку», «музыка», но не «хочу музыку». А «хочу поиграть» это пояснение
+        return tokens(part) == ["играть"] or len(re.sub(rf"^{IN} ", "", part).split()) < 2 and {*tokens(part)} <= BARE
+
+    def asks(part):
+        return orders(part) or does(part) and (not bare(part) or listed and part in names)
+
+    def fits(part):
+        words = {*tokens(part)}
+        main = words - (BARE - {"музыка", "звук", "вкладка", "экран"})  # «закрой программу, стим»
+        return does(part) == whole or words <= covered or main and main <= covered and not orders(b)
+
+    # «закрой дискорд, хром» это список, а «закрой дискорд, он мешает» нет: такой программы на компьютере не найти
+    listed = listed and not orders(b) and bool(find_target(b, None) or named_window(b))
+    if kind(b) in FREE_TEXT or free(second):
+        return both
+    if does(a) and does(a) == does(b):
+        again = {*tokens(a)} == {*tokens(b)} or "еще" in b  # «громче, громче» просят дважды
+        return [first] if does(a) in TOGGLES or comma and not again else both
+    if not comma:
+        return both
+    full, zoom = ACTIONS["во весь экран"], ACTIONS["крупнее"]
+    if {does(a), does(b)} == {full, zoom}:  # «на весь экран, мелко»: саму страницу увеличивать не просят
+        return [first if does(a) == full else second]
+    only_verb = {*tokens(a)} <= VERBS.keys()
+    if not does(a) and only_verb or re.search(rf"\b{IN}$", a):  # не закончена: «открой, блендер»
+        return one
+    if not does(b) and tokens(b) and {*tokens(b)} <= VERBS.keys() and not orders(a):  # «дискорд, закрой»
+        return one
+    phrase, whole = understand(f"{a} {b}")[0], does(f"{a} {b}")
+    if whole and not orders(b) and b not in ACTIONS:  # уточнение: «верни, вкладку», «поиграть, в доту», «убери рекламу, с ютуба»
+        place = re.match(rf"{IN}\b", b)
+        if bare(b) and not listed or place and (only_verb and does(b) == whole or orders(a) and (not does(b) or place[0] in ("с", "со", "из"))):
+            return one
+    moved = re.match(r"(?:перенеси|открой) (.+?) (?:и )?на \w+ монитор", phrase)
+    if whole and " и " not in phrase and not (moved and does(a) and not (moved[1] in names and (a in names or moved[1] not in a))):
+        covered = {*tokens(phrase), *(("мотай", "видео") if phrase.startswith(("вперед ", "назад ")) else ())}
+        if not (asks(a) and asks(b)) or fits(a) and fits(b) and not (re.search(r"\d", a) and re.search(r"\d", b)):
+            return one
+    return both if asks(b) or listed or not does(a) else [first]  # «пауза, мне звонят»: это пояснение, а не команда
+
+
 def split(text):
-    """«открой ютуб и сделай погромче» -> две команды."""
-    text, parts = re.sub(r"\b(след|пред|сек|мин|ч)\. ", r"\1 ", " ".join(text.split())), []
+    """«открой ютуб и сделай погромче» -> две команды, а «хватит, останови видео» -> одна."""
+    text, parts, comma = re.sub(r"\b(след|пред|сек|мин|ч)\. ", r"\1 ", " ".join(text.split())), [], False
     while text:
         text = re.sub(rf"^(?:{FILLER}[, ]+)+", "", text, flags=re.I)
-        cut = None if kind(text) in FREE_TEXT or free(text) else re.search(NEXT, text, re.I)
-        parts.append(text[:cut.start()] if cut else text)
-        text = text[cut.end():] if cut else ""
-    return [part for part in parts if not re.fullmatch(FILLER + r"?\W*", part, re.I)] or [""]
+        text = re.sub(r"^(\w+), (?:пожалуйста|плиз),? ", r"\1 ", text, flags=re.I)
+        cut = None if kind(text) in FREE_TEXT else re.search(NEXT, text, re.I)
+        if cut and free(text) and not (does(clean(text[:cut.start()])) and does(clean(text[cut.end():]))):
+            cut = None  # а «ютуб открой, засеки 20 минут» это не поиск
+        part, text = (text[:cut.start()], text[cut.end():]) if cut else (text, "")
+        if not re.fullmatch(FILLER + r"?\W*", part, re.I):
+            listed = any(kind(old) in ("открой", "закрой", "выключи") for old in parts)  # «закрой дискорд, хром»
+            parts[-1:] = together(parts[-1], part, comma, listed) if parts else [part]
+        comma = cut and not re.search(r"\w", cut[0])
+    return parts or [""]
 
 
 asked = None  # (что сказали, какую команду предложил VISOR): её выполнит следующее «да»
@@ -1212,8 +1343,6 @@ def command(text):
     answers, same, name, question = [], "", "", None
     parts = split(text)
     for number, part in enumerate(parts, 1):
-        if number > 1 and {*tokens(clean(part)), *tokens(clean(parts[number - 2]))} <= {"стоп", "пауза"}:
-            continue  # «хватит, стоп»: вторая пауза снова включила бы видео
         if same and part.lower().replace("ё", "е") in {**APPS, **SITES}:  # «закрой хром и дискорд»
             part = same.format(part)
         elif same.startswith("перенеси") and not re.fullmatch(MOVE, part, re.I) and re.fullmatch(MOVE, "перенеси " + part, re.I):
@@ -1308,7 +1437,7 @@ def execute(text):
         window = browser_window()
         if not window:
             return "Не нашёл открытый браузер"
-        if powershell(CLICK.replace("BUTTON", "ytp-(skip-ad|ad-skip)-button"), str(window)):
+        if click(window, "ytp-(skip-ad|ad-skip)-button"):
             return "Пропустил"
         return "Кнопки «Пропустить» нет: рекламы нет или её нельзя пропустить"
     if said in FULLSCREEN:
@@ -1320,7 +1449,8 @@ def execute(text):
         window = browser_window()
         if not window or not on_youtube(window):
             return "Субтитры умею включать только на Ютубе, а он сейчас не открыт"
-        player_key(window, 0x43)
+        with awake(window):
+            player_key(window, 0x43)
         return "Готово"
     said = digits(said)
     louder = re.fullmatch(r"(громче|тише) на (\d{1,3})(?: ?%| процент\w*)?", said)
