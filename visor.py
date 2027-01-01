@@ -35,7 +35,7 @@ ICON = Path(__file__).resolve().parent / "visor.ico"
 NAME = socket.gethostname().lower() + ".local"  # по имени айфон найдёт компьютер, даже если роутер сменит ему адрес
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"  # что запускается вместе с Windows
 MAX_MEDIA = 2_000_000_000  # видео
-BLACK, WHITE, GREY, RED = "#0b0b0b", "#f4f1ec", "#a09c96", "#c8101a"
+BLACK, WHITE, GREY, RED, DARK = "#0b0b0b", "#f4f1ec", "#a09c96", "#c8101a", "#383634"
 
 
 def phrases(table):
@@ -1505,6 +1505,39 @@ def catalog():
         ["таймер на 20 минут", "засеки время"], ["отмени", "отмени выключение компьютера"]]
 
 
+# Её показывают и кнопка «Инструкция» в окне, и страница на телефоне
+GUIDE = {
+    "Подключить телефон": [
+        "Подключи телефон к Wi-Fi того же роутера, что и компьютер.",
+        "Открой камеру, наведи на QR-код в окне VISOR и нажми на ссылку, которая появится. Откроется пульт.",
+        "Сохрани пульт на экран «Домой»: нажми «Поделиться» (квадрат со стрелкой, он может прятаться под тремя точками), "
+        "потом «На экран „Домой“». Старый значок удали.",
+        "Так подключается любой телефон. Но голосовую команду «Очки» можно сделать только на айфоне.",
+    ],
+    "Поменять адрес в команде «Очки»": [
+        "Открой на айфоне пульт, раздел «Фото». Внизу нажми «Скопировать адрес», потом «Открыть „Очки“».",
+        "Если команда не открылась, зайди в приложение «Команды» и нажми три точки на плитке «Очки».",
+        "В блоке «Получить содержимое» нажми на старый адрес и сотри его весь. Подержи палец в пустом поле и нажми «Вставить».",
+        "Проверь, что адрес заканчивается на cmd, и нажми «Готово» или галочку вверху.",
+        "Нажми на плитку «Очки» и скажи «громче». Если айфон спросит про подключение к этому адресу, разреши всегда.",
+        "Если есть другие команды для VISOR, поменяй адрес и в них. В «Снимке» в конце вместо cmd должно стоять photo, а в «Видео на комп» save.",
+    ],
+    "Сделать команду «Очки» с нуля": [
+        "Открой приложение «Команды» и нажми плюс.",
+        "Добавь действие «Диктовать текст», язык русский.",
+        "Добавь «Получить содержимое URL» и вставь туда адрес: его копирует кнопка в разделе «Фото» на пульте.",
+        "Разверни этот блок стрелкой: метод POST, тело запроса JSON.",
+        "Добавь поле «Текст». Слева вместо «Ключ» напиши text английскими буквами. Справа выбери над клавиатурой "
+        "синюю плашку «Продиктованный текст», набирать её вручную нельзя.",
+        "Добавь «Произнести текст». Внутри должно стоять «Содержимое URL».",
+        "Назови команду «Очки» и сохрани. Нажми на неё и скажи «громче». На вопросы про микрофон и подключение отвечай «Разрешить».",
+        "Чтобы запускать её двойным стуком по айфону: Настройки, Универсальный доступ, Касание, "
+        "«Касание задней панели» (или «Коснуться сзади»), Двойное касание, «Очки».",
+    ],
+}
+# Это услышит и тот, у кого в команде остался старый адрес
+STALE = "Адрес сменился. Отсканируй QR-код в окне VISOR и поменяй адрес в команде «Очки»"
+
 PAGE = r"""<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>VISOR</title>
 <style>
@@ -1550,7 +1583,11 @@ nav [aria-current=true]{background:#c8101a}
 .shoot{position:relative;display:block;margin:0 16px 10px;padding:22px 16px;background:#c8101a}
 .shoot input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}
 .shoot:focus-within{outline:3px solid #f4f1ec;outline-offset:-3px}
-.field{display:block;padding:22px 16px 0;color:#a09c96}
+.field{display:block;padding:22px 16px 12px;color:#a09c96}
+details{border-bottom:1px solid #383634}
+summary{padding:16px}
+ol{margin:0;padding:0 16px 16px 38px;font-size:16px;line-height:1.35}
+li{padding-bottom:8px}
 #url{display:block;width:100%;margin-top:6px;padding:12px 0;background:none;color:#f4f1ec;font-size:16px;border-bottom:2px solid #383634}
 :focus-visible{outline:3px solid #f4f1ec;outline-offset:-3px}
 </style>
@@ -1565,13 +1602,20 @@ nav [aria-current=true]{background:#c8101a}
 <label class="shoot">Снять фото<input type="file" accept="image/*" capture="environment"></label>
 <label class="shoot">Снять видео<input type="file" accept="video/*" capture="environment"></label>
 <label class="shoot">Отправить снимки с очков<input type="file" accept="image/*,video/*" multiple></label>
-<label class="field">Адрес для «Команд»: выдели и скопируй<input id="url" readonly></label></section>
+<label class="field">Адрес для команды «Очки»<input id="url" readonly></label>
+<div class="grid two names"><button id="copy">Скопировать адрес</button><button id="open">Открыть «Очки»</button></div>
+GUIDE_HTML</section>
 </main>
 <nav aria-label="Разделы"></nav>
 <script>
 const $ = id => document.getElementById(id), PANELS = PANELS_JSON, CATALOG = CATALOG_JSON;
 const nav = document.querySelector("nav"), search = $("text"), results = $("results");
 $("url").value = location.href + "cmd";
+$("copy").onclick = () => {  // по http айфон разрешает только этот старый способ
+  $("url").focus(); $("url").setSelectionRange(0, 999);
+  $("status").textContent = document.execCommand("copy") ? "Адрес скопирован" : "Не скопировалось, выдели адрес пальцем";
+};
+$("open").onclick = () => location.href = "shortcuts://open-shortcut?name=" + encodeURIComponent("Очки");
 async function send(path, body) {
   $("status").textContent = "Отправляю…";
   $("yes").hidden = $("undo").hidden = true;
@@ -1732,7 +1776,8 @@ if (!location.hostname.endsWith(".local")) {
   }, () => {});
 }
 </script></html>""".replace("PANELS_JSON", json.dumps(PANELS, ensure_ascii=False)).replace(
-    "CATALOG_JSON", json.dumps(catalog(), ensure_ascii=False)).replace("NAME_JSON", json.dumps(NAME))
+    "CATALOG_JSON", json.dumps(catalog(), ensure_ascii=False)).replace("NAME_JSON", json.dumps(NAME)).replace(
+    "GUIDE_HTML", "".join(f"<details><summary>{title}</summary><ol><li>{'<li>'.join(steps)}</ol></details>" for title, steps in GUIDE.items()))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1760,13 +1805,13 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "missed":  # непонятые фразы, последняя первой
             self.reply(200, json.dumps([said for said, phrase in learned().items() if not phrase][::-1]), "application/json")
         else:
-            self.reply(404, "Не найдено")
+            self.reply(404, STALE if route is None else "Не найдено")
 
     def do_POST(self):
         action = self.route()
         media = action in ("photo", "save")  # save: сохранить, но не открывать на экране
         if not media and action not in ("cmd", "teach"):
-            return self.reply(404, "Не найдено")
+            return self.reply(404, STALE if action is None else "Не найдено")
         size = self.headers.get("Content-Length", "")
         if not size.isdecimal() or int(size) > (MAX_MEDIA if media else 20_000):
             return self.reply(413, "Слишком большой запрос")
@@ -1802,11 +1847,15 @@ def make_server(host, port, key):
     return server
 
 
+def new_key():
+    key = secrets.token_urlsafe(16)
+    (DIR / "key.txt").write_text(key)
+    return key
+
+
 def load_key():
     key_file = DIR / "key.txt"
-    if not key_file.exists():
-        key_file.write_text(secrets.token_urlsafe(16))
-    key = key_file.read_text().strip()
+    key = key_file.read_text().strip() if key_file.exists() else new_key()
     if len(key) < 16:
         raise ValueError("key.txt испорчен: удали его и запусти программу снова")
     return key
@@ -1854,6 +1903,13 @@ def file_time(path):
         return None
 
 
+def darken(window):
+    """Тёмная рамка окна, атрибут DWMWA_USE_IMMERSIVE_DARK_MODE."""
+    window.update()
+    frame = ctypes.c_void_p(ctypes.windll.user32.GetParent(window.winfo_id()))
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(frame, 20, ctypes.byref(ctypes.c_int(1)), 4)
+
+
 def show_window(server):
     root = tk.Tk()
     if len(sys.argv) > 1:  # запустился сам, вместе с Windows или после обновления: не выскакивать поверх игры
@@ -1868,8 +1924,7 @@ def show_window(server):
     root.option_add("*Font", ("Bahnschrift", 11))
     px = root.winfo_fpixels("1i") / 96  # масштаб экрана
     gap = round(24 * px)
-    page = tk.StringVar()
-    voice = tk.StringVar(value=f"http://{NAME}:{server.server_port}/{server.key}/cmd")
+    page, voice = tk.StringVar(), tk.StringVar()
 
     left = tk.Frame(root, bg=RED, padx=gap, pady=gap)
     left.pack(side="left", fill="y")
@@ -1878,22 +1933,26 @@ def show_window(server):
     code = tk.Frame(left)
     code.pack(side="bottom")
 
-    def update_address():  # сеть могла появиться позже программы, а роутер мог сменить адрес
+    def show_address():
         url = f"http://{local_ip()}:{server.server_port}/{server.key}/"
         if url != page.get():
             page.set(url)
+            voice.set(f"http://{NAME}:{server.server_port}/{server.key}/cmd")
             for old in code.winfo_children():
                 old.destroy()
             draw_qr(code, url, round(7 * px)).pack()
-        root.after(5000, update_address)
 
-    update_address()
+    def watch_address():  # сеть могла появиться позже программы, а роутер мог сменить адрес
+        show_address()
+        root.after(5000, watch_address)
+
+    watch_address()
 
     right = tk.Frame(root, bg=BLACK, padx=gap, pady=gap)
     right.pack(side="left", fill="both", expand=True)
     right.columnconfigure(0, weight=1)
     right.rowconfigure(4, weight=1)
-    for row, (title, url) in enumerate((("Пульт в Safari", page), ("Голос через «Команды», адрес не меняется", voice))):
+    for row, (title, url) in enumerate((("Пульт в Safari", page), ("Адрес для команды «Очки»", voice))):
         tk.Label(right, text=title, bg=BLACK, fg=GREY).grid(row=row * 2, column=0, sticky="w")
         tk.Entry(right, width=44, relief="flat", bd=0, fg=WHITE, readonlybackground=BLACK, textvariable=url, state="readonly",
                  highlightthickness=1, highlightbackground=BLACK, highlightcolor=WHITE).grid(
@@ -1910,14 +1969,48 @@ def show_window(server):
                          selectforeground=WHITE, highlightthickness=1, highlightbackground=BLACK, highlightcolor=WHITE)
     history.grid(row=4, column=0, columnspan=2, sticky="nsew")
     history.insert("end", "Жду команды с айфона")
-    tk.Label(right, text="Не показывай QR-код и адреса: с ними можно управлять этим компьютером.",
+    tk.Label(right, text="Не показывай QR-код и адреса: с ними можно управлять этим компьютером. Если их кто-то узнал, смени адрес.",
              bg=BLACK, fg=GREY).grid(row=6, column=0, columnspan=2, sticky="w", pady=(gap // 2, 0))
+
+    def show_guide():
+        for old in root.winfo_children():
+            if isinstance(old, tk.Toplevel):
+                old.destroy()
+        guide = tk.Toplevel(root, bg=BLACK, padx=gap, pady=gap)
+        guide.withdraw()
+        guide.title("Инструкция")
+        guide.iconbitmap(ICON)
+        guide.transient(root)
+        for title, steps in GUIDE.items():
+            tk.Label(guide, text=title, bg=BLACK, fg=WHITE, font=("Bahnschrift", 15, "bold")).pack(anchor="w")
+            for number, step in enumerate(steps, 1):
+                tk.Label(guide, text=f"{number}. {step}", bg=BLACK, fg=WHITE, justify="left", wraplength=round(640 * px)).pack(anchor="w")
+            tk.Label(guide, bg=BLACK).pack()
+        guide.update_idletasks()
+        _, (_, top, _, bottom), _ = monitor(ctypes.windll.user32.MonitorFromWindow(root.winfo_id(), 2))
+        fits = bottom - guide.winfo_reqheight() - round(40 * px)  # 40: заголовок окна
+        guide.geometry(f"+{right.winfo_rootx()}+{max(top, min(root.winfo_rooty(), fits))}")  # QR-код виден, и низ не уходит за экран
+        guide.deiconify()
+        darken(guide)
+
+    def change_address():
+        if messagebox.askokcancel("Сменить адрес?", "Старый адрес сразу перестанет работать на всех телефонах.\n\nПотом нужно отсканировать "
+                                  "новый QR-код и поменять адрес в команде «Очки». Шаги покажет инструкция.", default="cancel", parent=root):
+            server.key = new_key()
+            show_address()
+            server.log.put("Адрес сменён, старый больше не работает")
+            show_guide()
+
+    tools = tk.Frame(right, bg=BLACK)
+    tools.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(gap // 2, 0))
     if getattr(sys, "frozen", False):  # исходники вместе с Windows не запускаем, только VISOR.exe
         starts = tk.BooleanVar(value=autostart())
-        tk.Checkbutton(right, text="Запускать вместе с Windows", variable=starts, command=lambda: starts.set(autostart(starts.get())),
+        tk.Checkbutton(tools, text="Запускать вместе с Windows", variable=starts, command=lambda: starts.set(autostart(starts.get())),
                        bg=BLACK, fg=WHITE, selectcolor=BLACK, activebackground=BLACK, activeforeground=WHITE, relief="flat", bd=0,
-                       highlightthickness=1, highlightbackground=BLACK, highlightcolor=WHITE).grid(
-            row=5, column=0, columnspan=2, sticky="w", pady=(gap // 2, 0))
+                       highlightthickness=1, highlightbackground=BLACK, highlightcolor=WHITE).pack(side="left")
+    for text, action in (("Инструкция", show_guide), ("Сменить адрес", change_address)):
+        tk.Button(tools, text=text, command=action, relief="flat", bd=0, bg=DARK, fg=WHITE, padx=gap // 2, activebackground=WHITE,
+                  activeforeground=BLACK, highlightthickness=0).pack(side="right", padx=(gap // 2, 0))
 
     side = tk.Frame(root, bg=BLACK, pady=gap)
     side.pack(side="left", fill="y", padx=(0, gap))
@@ -1949,11 +2042,8 @@ def show_window(server):
     commands.bind("<Double-Button-1>", run)
     commands.bind("<Return>", run)
 
-    root.update()
+    darken(root)
     root.minsize(root.winfo_reqwidth(), root.winfo_reqheight())
-    dark = ctypes.c_int(1)  # тёмная рамка окна, атрибут DWMWA_USE_IMMERSIVE_DARK_MODE
-    ctypes.windll.dwmapi.DwmSetWindowAttribute(
-        ctypes.c_void_p(ctypes.windll.user32.GetParent(root.winfo_id())), 20, ctypes.byref(dark), 4)
 
     version = file_time(sys.executable)
 

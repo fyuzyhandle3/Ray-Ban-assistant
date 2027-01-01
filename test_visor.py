@@ -480,6 +480,31 @@ class Test(unittest.TestCase):
         START_TIMER(100)
         self.assertEqual(app.command("отмени таймер"), "Таймер отменён")
 
+    def test_new_address(self):
+        old = app.load_key()
+        server = app.make_server("127.0.0.1", 0, old)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def ask(key, data=None):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/{key}/{'cmd' if data else ''}", data) as r:
+                    return r.status, r.read().decode()
+            except urllib.error.HTTPError as e:
+                with e:
+                    return e.code, e.read().decode()
+
+        page, body = ask(old)[1], json.dumps({"text": "пауза"}).encode()
+        for title, steps in app.GUIDE.items():
+            self.assertTrue(title in page and all(step in page for step in steps), title)
+        self.assertNotRegex(page, "_JSON|GUIDE_HTML")
+        server.key = app.new_key()
+        self.assertEqual([ask(old), ask(old, body)], [(404, app.STALE)] * 2)
+        self.press.assert_not_called()
+        self.assertEqual(ask(server.key, body), (200, "Готово"))
+        self.assertEqual(app.load_key(), server.key)  # останется и после перезапуска
+
     def test_server(self):
         server = app.make_server("127.0.0.1", 0, "k" * 16)
         threading.Thread(target=server.serve_forever, daemon=True).start()
