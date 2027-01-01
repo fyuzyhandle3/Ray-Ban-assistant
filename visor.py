@@ -19,6 +19,7 @@ import time
 import tkinter as tk
 from ctypes import wintypes
 from difflib import SequenceMatcher
+import winreg
 import winsound
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -31,6 +32,8 @@ PORT = 8765
 # В собранном .exe __file__ указывает на временную папку, поэтому заметки и ключ храним рядом с .exe.
 DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 ICON = Path(__file__).resolve().parent / "visor.ico"
+NAME = socket.gethostname().lower() + ".local"  # по имени айфон найдёт компьютер, даже если роутер сменит ему адрес
+RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"  # что запускается вместе с Windows
 MAX_MEDIA = 2_000_000_000  # видео
 BLACK, WHITE, GREY, RED = "#0b0b0b", "#f4f1ec", "#a09c96", "#c8101a"
 
@@ -1168,12 +1171,30 @@ def split(text):
 asked = None  # (что сказали, какую команду предложил VISOR): её выполнит следующее «да»
 
 
+LEARNED = threading.RLock()  # команды и страница приходят в разных потоках
+
+
 def learned():
-    """Фразы, которые подтвердили словом «да»: {как сказали: команда}."""
-    try:
-        return json.loads((DIR / "learned.json").read_text("utf-8"))
-    except (FileNotFoundError, ValueError):
-        return {}
+    """Выученные фразы: {как сказали: команда}. Пустая команда значит «не понял», её выберут на странице."""
+    with LEARNED:
+        try:
+            return json.loads((DIR / "learned.json").read_text("utf-8"))
+        except (FileNotFoundError, ValueError):
+            return {}
+
+
+def learn(said, phrase):
+    """Запоминает, что значит фраза: команда, "" если не понял, None если фразу забыть."""
+    with LEARNED:
+        known = learned()
+        known.pop(said, None)
+        if phrase is not None:
+            known[said] = phrase
+        for old in [old for old in known if not known[old]][:-5]:  # объяснения ждут только пять последних
+            del known[old]
+        part = DIR / "learned.part"
+        part.write_text(json.dumps(known, ensure_ascii=False, indent=1), "utf-8")
+        part.replace(DIR / "learned.json")  # если запись оборвётся, выученное останется
 
 
 def command(text):
@@ -1182,11 +1203,10 @@ def command(text):
     reply = clean(text).strip(" .,!")
     if waiting and (reply in YES or re.match(r"да\b", reply) and {*tokens(reply)} <= {*tokens(waiting[1])}):  # «да, открой»
         said, phrase = waiting
-        if said and not risky(phrase):
-            (DIR / "learned.json").write_text(json.dumps({**learned(), said: phrase}, ensure_ascii=False, indent=1), "utf-8")
+        learn(said, None if risky(phrase) or phrase.startswith("найди ") else phrase)
         return command(phrase)
     if waiting and reply in NO:
-        return "Ладно"
+        return "Ладно. Научи меня на странице"
     if waiting:  # «нет, следующая вкладка»
         text = re.sub(r"^\W*нет\b\W*", "", text, flags=re.I)
     answers, same, name, question = [], "", "", None
@@ -1223,12 +1243,19 @@ def single(text):
     global asked
     text = re.sub(r"(?<=\w)[- ]ка\b", "", text.strip(" .!?"))
     said = clean(text)
+    known = {old: phrase for old, phrase in learned().items() if phrase}
+    if said in known:
+        return command(known[said])
     try:
-        return execute(learned().get(said) or free(text) or text)
+        return execute(free(text) or text)
     except Unclear as unclear:
         answer, *search = unclear.args
-    phrase, sure = understand(said) if len(said) < 200 else ("", 0)  # таких длинных команд не бывает
     heard = tokens(said)
+    same = next((known[old] for old in known if heard and {*tokens(old)} == {*heard}), None)
+    if same:  # научили «сделай красиво», а сказали «ну красиво сделай»
+        return command(same)
+    phrase, sure = understand(said) if len(said) < 200 else ("", 0)  # таких длинных команд не бывает
+    strange = any(word[0] == "?" for word in heard)
     if phrase.removeprefix("открой ") in SITES and re.search(r"\b(?:веб|web|сайт|браузере)\b", said):
         phrase += " в браузере"
     if phrase in WINDOW:  # в ответе понятнее главное имя: «верни вкладку», а не «закрытая вкладка»
@@ -1239,13 +1266,16 @@ def single(text):
         os.startfile(search[0])
     elif phrase != said and sure >= 0.5:
         asked = said, phrase
-        return "Не уверен. " + phrase.capitalize() + SAY_YES
+        answer = "Не уверен. " + phrase.capitalize() + SAY_YES
     elif heard and {*heard} <= VERBS.keys():  # «закрой текущую»
         return f"Скажи подробнее: {text} что?"
-    elif phrase != said and said not in NO and any(word[0] == "?" for word in heard):
+    elif phrase != said and said not in NO and strange:
         video = re.fullmatch(rf"(?:{PLAY})(?: мне)? (.+)", text, re.I)  # «включи мистера биста»
-        asked = "", "найди на ютубе " + video[1] if video else "найди " + text
-        return f"{answer}. Поискать {'на Ютубе' if video else 'в интернете'}{SAY_YES}"
+        asked = said, "найди на ютубе " + video[1] if video else "найди " + text
+        answer = f"{answer}. Поискать {'на Ютубе' if video else 'в интернете'}{SAY_YES}"
+    # «Не нашёл окно: дискорд» сюда не относится: фразу он понял, просто окна нет
+    if (strange or asked or heard and answer.startswith("Не знаю")) and said not in (*YES, *NO) and len(said) < 200:
+        learn(said, "")
     return answer
 
 
@@ -1487,7 +1517,12 @@ header{position:sticky;top:0;z-index:1;background:#0b0b0b;border-bottom:1px soli
 .top{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 16px}
 h1{margin:0;padding:3px 7px 1px;background:#c8101a;font:700 19px/1 "DIN Condensed","Bahnschrift Condensed",Impact,sans-serif}
 #status{flex:1;margin:0;padding:4px 0;font-size:15px;line-height:1.2}
-#yes{padding:12px 20px;background:#f4f1ec;color:#0b0b0b}
+#yes,#undo{padding:12px 20px;background:#f4f1ec;color:#0b0b0b}
+#missed{display:flex;align-items:center;gap:1px;min-height:48px;padding-left:16px;border-top:1px solid #383634;font-size:15px;line-height:1.2}
+#missed p{flex:1;margin:0;padding:4px 8px 4px 0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+#missed button{align-self:stretch;padding:0 14px;background:#383634;color:#f4f1ec}
+#missed.on{background:#f4f1ec;color:#0b0b0b}
+#missed.on + form button{display:none}
 form{display:flex}
 #text{flex:1;min-width:0;padding:11px 16px;background:#1b1a19;color:#f4f1ec}
 #text::placeholder{color:#a09c96;opacity:1}
@@ -1520,7 +1555,8 @@ nav [aria-current=true]{background:#c8101a}
 :focus-visible{outline:3px solid #f4f1ec;outline-offset:-3px}
 </style>
 <header>
-<div class="top"><h1>VISOR</h1><p id="status" role="status">Связь есть</p><button id="yes" hidden>Да</button></div>
+<div class="top"><h1>VISOR</h1><p id="status" role="status">Связь есть</p><button id="yes" hidden>Да</button><button id="undo" hidden>Отменить</button></div>
+<div id="missed" hidden><p id="said"></p><button id="teach">Научить</button><button id="forget"></button></div>
 <form><input id="text" type="search" enterkeyhint="send" autocomplete="off" aria-label="Команда или поиск" placeholder="Команда или поиск"><button>Отправить</button></form>
 </header>
 <main>
@@ -1538,7 +1574,7 @@ const nav = document.querySelector("nav"), search = $("text"), results = $("resu
 $("url").value = location.href + "cmd";
 async function send(path, body) {
   $("status").textContent = "Отправляю…";
-  $("yes").hidden = true;
+  $("yes").hidden = $("undo").hidden = true;
   try {
     const answer = await fetch(path, {method: "POST", body}), text = await answer.text();
     $("yes").hidden = !text.endsWith("Скажи: да");
@@ -1546,8 +1582,38 @@ async function send(path, body) {
     return answer.ok;
   } catch { $("status").textContent = "Нет связи с компьютером"; }
 }
-const say = text => send("cmd", JSON.stringify({text}));
+const say = text => send("cmd", JSON.stringify({text})).then(ask);
 $("yes").onclick = () => say("да");
+let missed = [], teaching = "";  // непонятые фразы и та, для которой сейчас выбирают команду
+function showMissed() {
+  const said = teaching || missed[0];
+  $("missed").hidden = !said;
+  $("missed").classList.toggle("on", !!teaching);
+  $("said").textContent = (teaching ? "Нажми команду для «" : "Не понял «") + said + "»";
+  $("teach").hidden = !!teaching;
+  $("forget").textContent = teaching ? "Отмена" : "Убрать";
+  search.placeholder = teaching ? "Найди команду" : "Команда или поиск";
+}
+async function ask() {
+  try { missed = await (await fetch("missed")).json(); } catch {}  // нет связи: об этом скажет следующая команда
+  showMissed();
+}
+async function teach(text) {
+  const said = teaching || missed[0];
+  teaching = search.value = ""; show();
+  const done = await send("teach", JSON.stringify({said, text}));
+  $("undo").hidden = !(done && text);
+  $("undo").onclick = () => send("teach", JSON.stringify({said, text: ""})).then(ask);
+  ask();
+}
+function pick(said) {  // начать или отменить выбор команды, прошлый вопрос при этом убираем
+  teaching = said;
+  $("yes").hidden = $("undo").hidden = true;
+  $("status").textContent = said ? "Учу новую фразу" : "Связь есть";
+  showMissed();
+}
+$("teach").onclick = () => pick(missed[0]);
+$("forget").onclick = () => teaching ? pick("") : teach(null);
 const SPEAKER = "M4 9v6h4l5 4V5L8 9z", SCREEN = "M3 4h18v12H3zM8 20h8M12 16v4", LENS = "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-5-5M8 10.5h5";
 const CAMERA = "M3 7h4l2-3h6l2 3h4v13H3zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z", CIRCLE = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", TWO = "M3 8h12v12H3zM8 8V4h13v12h-6";
 const ICONS = {  // контуры 24×24
@@ -1580,6 +1646,7 @@ function button([label, text]) {
   const b = face(document.createElement("button"), label, text);
   b.setAttribute("aria-label", label + ": " + text);
   b.onclick = () => {
+    if (teaching) return teach(text);
     say(text);
     if (remote.includes(text)) return;
     const old = recent.indexOf(text);
@@ -1615,7 +1682,7 @@ function show() {
   if (recent.length) group(last, "Недавние", recent.map(full)).className = "grid names";
   if (!words.length) return;
   const found = CATALOG.filter(([text, names]) => words.every(word => (text + " " + names).includes(word)));
-  $("found").textContent = found.length ? "Найдено: " + found.length : "Кнопки нет. Нажми «Отправить», компьютер попробует понять сам";
+  $("found").textContent = found.length ? "Найдено: " + found.length : teaching ? "Такой команды нет" : "Кнопки нет. Нажми «Отправить», компьютер попробует понять сам";
   results.querySelector(".grid").replaceChildren(...found.map(([text]) => button(full(text))));
 }
 for (const title in sections) {
@@ -1626,6 +1693,7 @@ for (const title in sections) {
 search.oninput = show;
 document.forms[0].onsubmit = e => {
   e.preventDefault();
+  if (teaching) return search.blur();  // команду выбирают кнопкой, клавиатура её закрывает
   if (!search.value.trim()) return;
   say(search.value); search.value = ""; search.blur(); show();
 };
@@ -1653,8 +1721,18 @@ async function sendFile(path, file) {
   } catch { $("status").textContent = "Не смог прочитать файл"; }
 }
 for (const input of document.querySelectorAll(".shoot input")) input.onchange = shoot;
+document.addEventListener("visibilitychange", () => document.hidden || ask());  // пока страница была свёрнута, команды говорили голосом
+ask();
+// QR-код ведёт на адрес из цифр: он работает всегда, но роутер может его сменить. Если айфон видит компьютер по имени, переходим на имя
+if (!location.hostname.endsWith(".local")) {
+  const home = location.href.replace(location.hostname, NAME_JSON);
+  fetch(home, {mode: "no-cors"}).then(() => {
+    $("url").value = home + "cmd";
+    if (!navigator.standalone) location.replace(home);  // из значка на экране «Домой» переход открылся бы поверх, с лишними панелями
+  }, () => {});
+}
 </script></html>""".replace("PANELS_JSON", json.dumps(PANELS, ensure_ascii=False)).replace(
-    "CATALOG_JSON", json.dumps(catalog(), ensure_ascii=False))
+    "CATALOG_JSON", json.dumps(catalog(), ensure_ascii=False)).replace("NAME_JSON", json.dumps(NAME))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1676,24 +1754,33 @@ class Handler(BaseHTTPRequestHandler):
         return rest[0].strip("/") if hmac.compare_digest(key.encode(), self.server.key.encode()) else None
 
     def do_GET(self):
-        if self.route() == "":
+        route = self.route()
+        if route == "":
             self.reply(200, PAGE, "text/html")
+        elif route == "missed":  # непонятые фразы, последняя первой
+            self.reply(200, json.dumps([said for said, phrase in learned().items() if not phrase][::-1]), "application/json")
         else:
             self.reply(404, "Не найдено")
 
     def do_POST(self):
         action = self.route()
-        if action not in ("cmd", "photo", "save"):  # save: сохранить, но не открывать на экране
+        media = action in ("photo", "save")  # save: сохранить, но не открывать на экране
+        if not media and action not in ("cmd", "teach"):
             return self.reply(404, "Не найдено")
         size = self.headers.get("Content-Length", "")
-        if not size.isdecimal() or int(size) > (20_000 if action == "cmd" else MAX_MEDIA):
+        if not size.isdecimal() or int(size) > (MAX_MEDIA if media else 20_000):
             return self.reply(413, "Слишком большой запрос")
         try:
-            if action != "cmd":
+            if media:
                 text, answer = "Съёмка", save_media(self.rfile, int(size), show=action == "photo")
-            else:
+            elif action == "cmd":
                 text = str(json.loads(self.rfile.read(int(size)))["text"])
                 answer = command(text)
+            else:  # на странице выбрали, что значит непонятая фраза. "": передумали, null: больше не показывать
+                request = json.loads(self.rfile.read(int(size)))
+                text, phrase = str(request["said"]), request["text"]
+                learn(text, phrase and str(phrase))
+                answer = f"Запомнил: «{text}» это «{phrase}»" if phrase else "Отменил" if phrase == "" else "Убрал"
         except Exception as error:
             self.server.log.put(f"Ошибка: {error!r}")
             return self.reply(500, "Не получилось, подробности в окне на компьютере")
@@ -1727,8 +1814,26 @@ def load_key():
 
 def local_ip():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-        probe.connect(("192.0.2.1", 80))  # ничего не отправляет, только узнаёт свой адрес в сети
+        try:
+            probe.connect(("192.0.2.1", 80))  # ничего не отправляет, только узнаёт свой адрес в сети
+        except OSError:  # сети ещё нет
+            return NAME
         return probe.getsockname()[0]
+
+
+def autostart(on=None):
+    """Запускается ли VISOR вместе с Windows. С аргументом включает это или выключает."""
+    # shortcut: не видит, что автозапуск выключили в Диспетчере задач; читать StartupApproved, если это кого-то запутает
+    line = f'"{sys.executable}" minimized'
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN) as key:
+        try:
+            if on:
+                winreg.SetValueEx(key, "VISOR", 0, winreg.REG_SZ, line)
+            elif on is not None:
+                winreg.DeleteValue(key, "VISOR")
+            return winreg.QueryValueEx(key, "VISOR")[0] == line
+        except FileNotFoundError:
+            return False
 
 
 def draw_qr(parent, url, module):
@@ -1751,7 +1856,7 @@ def file_time(path):
 
 def show_window(server):
     root = tk.Tk()
-    if len(sys.argv) > 1:  # перезапустился сам после обновления: не выскакивать поверх игры
+    if len(sys.argv) > 1:  # запустился сам, вместе с Windows или после обновления: не выскакивать поверх игры
         root.iconify()
     # У .exe свои пути к библиотекам во временной папке. Программам, которые он открывает, они мешают запуститься
     for name in [name for name in os.environ if name.startswith(("_PYI", "TCL_", "TK_"))]:
@@ -1763,29 +1868,40 @@ def show_window(server):
     root.option_add("*Font", ("Bahnschrift", 11))
     px = root.winfo_fpixels("1i") / 96  # масштаб экрана
     gap = round(24 * px)
-    base = f"http://{server.server_address[0]}:{server.server_port}/{server.key}/"
+    page = tk.StringVar()
+    voice = tk.StringVar(value=f"http://{NAME}:{server.server_port}/{server.key}/cmd")
 
     left = tk.Frame(root, bg=RED, padx=gap, pady=gap)
     left.pack(side="left", fill="y")
     tk.Label(left, text="VISOR", bg=RED, fg=WHITE, font=("Bahnschrift Condensed", 72, "bold")).pack(anchor="w")
     tk.Label(left, text="Наведи камеру айфона", bg=RED, fg=WHITE).pack(side="bottom", anchor="w", pady=(gap // 2, 0))
-    draw_qr(left, base, round(7 * px)).pack(side="bottom")
+    code = tk.Frame(left)
+    code.pack(side="bottom")
+
+    def update_address():  # сеть могла появиться позже программы, а роутер мог сменить адрес
+        url = f"http://{local_ip()}:{server.server_port}/{server.key}/"
+        if url != page.get():
+            page.set(url)
+            for old in code.winfo_children():
+                old.destroy()
+            draw_qr(code, url, round(7 * px)).pack()
+        root.after(5000, update_address)
+
+    update_address()
 
     right = tk.Frame(root, bg=BLACK, padx=gap, pady=gap)
     right.pack(side="left", fill="both", expand=True)
     right.columnconfigure(0, weight=1)
     right.rowconfigure(4, weight=1)
-    for row, (title, url) in enumerate((("Пульт в Safari", base), ("Голос через «Команды»", base + "cmd"))):
+    for row, (title, url) in enumerate((("Пульт в Safari", page), ("Голос через «Команды», адрес не меняется", voice))):
         tk.Label(right, text=title, bg=BLACK, fg=GREY).grid(row=row * 2, column=0, sticky="w")
-        field = tk.Entry(right, width=44, relief="flat", bd=0, fg=WHITE, readonlybackground=BLACK,
-                         highlightthickness=1, highlightbackground=BLACK, highlightcolor=WHITE)
-        field.insert(0, url)
-        field.configure(state="readonly")
-        field.grid(row=row * 2 + 1, column=0, sticky="ew", pady=(0, gap))
+        tk.Entry(right, width=44, relief="flat", bd=0, fg=WHITE, readonlybackground=BLACK, textvariable=url, state="readonly",
+                 highlightthickness=1, highlightbackground=BLACK, highlightcolor=WHITE).grid(
+            row=row * 2 + 1, column=0, sticky="ew", pady=(0, gap))
 
         def copy(url=url):
             root.clipboard_clear()
-            root.clipboard_append(url)
+            root.clipboard_append(url.get())
 
         tk.Button(right, text="Копировать", command=copy, relief="flat", bd=0, bg=RED, fg=WHITE, padx=gap // 2,
                   activebackground=WHITE, activeforeground=BLACK, highlightthickness=0).grid(
@@ -1795,7 +1911,13 @@ def show_window(server):
     history.grid(row=4, column=0, columnspan=2, sticky="nsew")
     history.insert("end", "Жду команды с айфона")
     tk.Label(right, text="Не показывай QR-код и адреса: с ними можно управлять этим компьютером.",
-             bg=BLACK, fg=GREY).grid(row=5, column=0, columnspan=2, sticky="w", pady=(gap // 2, 0))
+             bg=BLACK, fg=GREY).grid(row=6, column=0, columnspan=2, sticky="w", pady=(gap // 2, 0))
+    if getattr(sys, "frozen", False):  # исходники вместе с Windows не запускаем, только VISOR.exe
+        starts = tk.BooleanVar(value=autostart())
+        tk.Checkbutton(right, text="Запускать вместе с Windows", variable=starts, command=lambda: starts.set(autostart(starts.get())),
+                       bg=BLACK, fg=WHITE, selectcolor=BLACK, activebackground=BLACK, activeforeground=WHITE, relief="flat", bd=0,
+                       highlightthickness=1, highlightbackground=BLACK, highlightcolor=WHITE).grid(
+            row=5, column=0, columnspan=2, sticky="w", pady=(gap // 2, 0))
 
     side = tk.Frame(root, bg=BLACK, pady=gap)
     side.pack(side="left", fill="y", padx=(0, gap))
@@ -1843,8 +1965,8 @@ def show_window(server):
         if file_time(sys.executable) not in (version, None) and not waiting:  # VISOR.exe заменили новым
             server.shutdown()
             server.server_close()
-            os.startfile(sys.executable, arguments="обновился")
-            return root.destroy()
+            root.destroy()  # до запуска: новый ищет открытое окно VISOR, чтобы не работать вдвоём
+            return os.startfile(sys.executable, arguments="minimized")
         root.after(200, poll)
 
     poll()
@@ -1853,13 +1975,20 @@ def show_window(server):
 
 def main():
     ctypes.windll.shcore.SetProcessDpiAwareness(1)  # чёткий текст на экранах с масштабом
+    user32 = ctypes.windll.user32
+    window = user32.FindWindowW("TkTopLevel", "VISOR")
+    if window:  # уже открыт, например запустился вместе с Windows: показать его
+        user32.ShowWindow(window, 9)
+        for layer in (-1, -2):  # поверх всех и сразу обратно: сделать окно активным Windows разрешает не всегда
+            user32.SetWindowPos(window, ctypes.c_void_p(layer), 0, 0, 0, 0, 3)
+        user32.SetForegroundWindow(window)
+        return
     try:
         (DIR / "photos").mkdir(exist_ok=True)
-        server = make_server(local_ip(), PORT, load_key())
+        server = make_server("0.0.0.0", PORT, load_key())  # любой адрес компьютера: сеть может появиться или смениться позже
     except (OSError, ValueError) as error:
         tk.Tk().withdraw()
-        messagebox.showerror("VISOR", f"Не удалось запустить. Возможно, программа уже открыта "
-                                                f"или нет сети.\n\n{error}")
+        messagebox.showerror("VISOR", f"Не удалось запустить. Возможно, порт {PORT} занят другой программой.\n\n{error}")
         return
     threading.Thread(target=server.serve_forever, daemon=True).start()
     threading.Thread(target=store_apps, daemon=True).start()  # чтобы первое «открой» не ждало

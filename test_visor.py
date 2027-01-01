@@ -220,7 +220,7 @@ class Test(unittest.TestCase):
         self.assertEqual(app.command("да"), "Не знаю команду: да")  # ни о чём не спрашивали
         self.assertEqual(app.command(said), "Не уверен. Верни вкладку? Скажи: да")
         post.assert_not_called()
-        self.assertEqual(app.command("Нет."), "Ладно")
+        self.assertEqual(app.command("Нет."), "Ладно. Научи меня на странице")
         app.command(said)
         app.command("пауза")  # другая команда снимает вопрос
         app.command("да")
@@ -243,9 +243,41 @@ class Test(unittest.TestCase):
         self.run.assert_not_called()
         app.command("да")
         self.assertEqual(self.run.call_args[0][0][:2], ["shutdown", "/s"])
-        self.assertEqual(list(app.learned()), ["открой то что закрыл"])  # выключение не запоминаем
+        self.assertEqual(app.learned(), {"открой то что закрыл": "верни вкладку"})  # выключение и поиск не запоминаем
         (app.DIR / "learned.json").write_text("испорчен", "utf-8")
         self.assertEqual(app.command("пауза"), "Готово")
+
+    def test_teach(self):
+        def missed():
+            return [said for said, phrase in app.learned().items() if not phrase]
+
+        post, said = self.windll.user32.PostMessageW, "абракадабра налево"
+        app.command("Абракадабра налево!")
+        app.command("нет")
+        self.assertEqual(missed(), [said])
+        app.learn(said, "закрой вкладку")
+        for text in (said, "Ну налево абракадабра, пожалуйста", "громче и абракадабра налево"):
+            self.assertTrue(app.command(text).endswith("Готово"), text)
+        self.assertEqual([call[0][2] for call in post.call_args_list], [34015] * 3)
+        for text in ("да", "неа", "закрой", "закрой дискорд", "следующая вкладка", "а" * 200):  # тут учить нечему
+            app.command(text)
+        self.assertEqual(missed(), [])
+        for number in range(7):
+            app.command(f"абракадабра {number}")
+        self.assertEqual(missed(), [f"абракадабра {number}" for number in range(2, 7)])
+        self.assertEqual(app.learned()[said], "закрой вкладку")
+
+    def test_autostart(self):
+        key = r"Software\VISOR-test"
+        self.addCleanup(app.winreg.DeleteKey, app.winreg.HKEY_CURRENT_USER, key)
+        with patch.object(app, "RUN", key):
+            self.assertEqual([app.autostart(on) for on in (None, True, None, False, False)], [False, True, True, False, False])
+
+    def test_already_open(self):
+        with patch.object(app, "make_server") as make_server:
+            app.main()  # окно VISOR уже есть: заглушка FindWindowW его «нашла»
+        make_server.assert_not_called()
+        self.windll.user32.SetForegroundWindow.assert_called_once_with(self.windll.user32.FindWindowW.return_value)
 
     def test_find_program(self):
         for name in ("Microsoft Excel", "Adobe Photoshop 2025", "Internet Explorer", "Soft"):
@@ -469,6 +501,20 @@ class Test(unittest.TestCase):
         self.assertEqual(post("k" * 16, "cmd", body), 200)
         self.press.assert_called_once()
         self.assertEqual(post("k" * 16, "cmd", b"x" * 20_001), 413)
+
+        def missed():
+            with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/{'k' * 16}/missed") as r:
+                return json.load(r)
+
+        app.command("абракадабра")
+        app.command("тарабарщина")
+        self.assertEqual(missed(), ["тарабарщина", "абракадабра"])
+        for said, text in (("тарабарщина", "пауза"), ("абракадабра", None)):
+            self.assertEqual(post("wrong", "teach", json.dumps({"said": said, "text": text}).encode()), 404)
+            self.assertEqual(post("k" * 16, "teach", json.dumps({"said": said, "text": text}).encode()), 200)
+        self.assertEqual((missed(), app.learned()), ([], {"тарабарщина": "пауза"}))
+        self.assertEqual(post("k" * 16, "teach", json.dumps({"said": "тарабарщина", "text": ""}).encode()), 200)  # передумал
+        self.assertEqual(missed(), ["тарабарщина"])
         self.assertEqual(post("k" * 16, "photo", b"MZ not a photo"), 500)
         self.assertEqual(list((app.DIR / "photos").iterdir()), [])
         self.assertEqual(post("k" * 16, "photo", b"\xff\xd8\xff data"), 200)

@@ -1,7 +1,7 @@
 # личное: ключ доступа, заметки, выученные фразы, фото
 key.txt
 notes.txt
-learned.json
+learned.*
 photos/
 # сборка
 *.exe
