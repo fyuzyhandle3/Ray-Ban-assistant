@@ -317,6 +317,36 @@ class Test(unittest.TestCase):
             for name in ("свет", "дверь", "сейф", ""):
                 self.assertIsNone(app.find_program(name))
 
+    def test_wallpaper_engine(self):
+        """Диктовка пишет название как попало, а ярлык ведёт в Steam, который запускает программу без окна."""
+        link, exe = app.DIR / "Wallpaper Engine.url", app.DIR / "wallpaper64.exe"
+        link.touch()
+        with patch.object(app.winreg, "OpenKey"), patch.object(app.winreg, "QueryValueEx", return_value=(str(exe), 1)):
+            app.command("открой обои")
+            self.startfile.assert_called_once_with(link)  # сам файл удалили
+            exe.touch()
+            app.learn("запусти wall pepper engine", "")
+            for text in ("Запусти wall pepper engine.", "открой вол пейпер энджин", "открой wolf paper engine", "открой обои",
+                         "wall pepper engine запусти", "Wall pepper engine", "открой wallpaper engine в стиме"):
+                self.startfile.reset_mock()
+                app.command(text)
+                self.startfile.assert_called_once_with(str(exe), arguments="-showbrowse")
+            self.assertEqual(app.learned(), {})  # понял, значит, учить больше не просит
+            self.desktop([(1, "Сериал - Google Chrome")], 1)
+            with patch.object(app, "move_window") as move, patch.object(app.time, "sleep") as sleep:
+                app.command("открой обои на втором мониторе")
+                move.assert_not_called()  # окно так и не появилось, чужое не трогаем
+                sleep.reset_mock()
+                sleep.side_effect = lambda _: sleep.call_count == 5 and self.windows.return_value.append((9, "Wallpaper Engine"))
+                app.command("открой обои на втором мониторе")
+                move.assert_called_once_with(9, "втор")
+        (app.DIR / "Control Panel.lnk").touch()
+        (app.DIR / "Counter-Strike 2.url").touch()
+        self.startfile.reset_mock()
+        app.command("понял")  # звучит как Panel
+        self.startfile.assert_not_called()
+        self.assertIsNone(app.find_program("кинотеатр"))
+
     def test_windows(self):
         """Всплывашка «Закладка добавлена» и окно самого VISOR командам не цель."""
         user32 = self.windll.user32

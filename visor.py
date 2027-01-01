@@ -7,6 +7,7 @@ import contextlib
 import ctypes
 import functools
 import hmac
+import itertools
 import json
 import os
 import queue
@@ -106,7 +107,7 @@ APPS = phrases({
     "Forza Horizon": "форзу, форза, forza",
     "TLauncher": "майнкрафт, майн, minecraft, тлаунчер",
     "Soundpad": "саундпад, soundpad",
-    "Wallpaper Engine": "обои, wallpaper engine",
+    "Wallpaper Engine": "обои, живые обои, уолпейпер, wallpaper engine",
     "Blender": "блендер, blender",
     "PyCharm": "пайчарм, pycharm",
     "Visual Studio Code": "вс код, vs code, visual studio code, визуал студио код, визуал студио, редактор кода",
@@ -966,7 +967,7 @@ def store_apps():
 def sound(word):
     """Слово, как оно слышится: «эксель» и «excel», «дискорт» и «discord» дают одно и то же. Все гласные одинаковы."""
     word = re.sub(r"(?<=[^aeiouy])e$", "", word.lower())  # немая e: claude
-    for written, heard in zip("tion ph wh sh ch ck th ce ci cy x j дж".split(), "шан ф в ш ч к т се си си кс ш ш".split()):
+    for written, heard in zip("engin tion ph wh sh ch ck th ce ci cy x j дж".split(), "эншин шан ф в ш ч к т се си си кс ш ш".split()):
         word = word.replace(written, heard)
     word = word.translate(str.maketrans("bpfvwgkqcdtszlmnrhбвгдзжщц", "ппфффккккттсслмнрхпфктсшшс", "йьъ"))
     return re.sub(r"(.)\1+", r"\1", re.sub("[aeiouyаеиоуыэюя]+", "а", word))
@@ -976,7 +977,7 @@ def find_program(name):
     """(имя, что запустить) программы, чьё имя такое же, начинается так же или так же звучит. Иначе None."""
     links = {path.stem: path for folder, pattern in SHORTCUTS for path in folder.glob(pattern)
              if path.suffix.lower() in (".lnk", ".url")}
-    said = [sound(word) for word in re.findall(r"\w+", name)]
+    said = "".join(sound(word) for word in re.findall(r"\w+", name))  # слитно: Wallpaper диктовка пишет как «wall pepper»
 
     def rank(title):
         if title.casefold() == name.casefold():
@@ -985,8 +986,11 @@ def find_program(name):
             return 1
         heard = [sound(word) for word in re.findall(r"\w+", title)]
         # Короткое слово вроде «свет» должно стоять в имени первым, иначе похоже звучит слишком многое
-        starts = range(len(heard) if len("".join(said)) > 4 else 1)
-        return 2 if len("".join(said)) > 3 and any(heard[start:start + len(said)] == said for start in starts) else 9
+        starts = range(len(heard) if len(said) > 4 else 1)
+        if len(said) > 3 and any(said in itertools.accumulate(heard[start:]) for start in starts):
+            return 2
+        # В длинном имени прощаем пару букв: «wolf paper engine». В коротком нельзя, «кинотеатр» похож на Counter-Strike
+        return 3 if len(said) > 9 and SequenceMatcher(None, said, "".join(heard)).ratio() > 0.9 else 9
 
     found = [(rank(title), len(title), title, target) for title, target in {**store_apps(), **links}.items()
              if not re.search("uninstall|удал|деинстал", title, re.I)]
@@ -1344,6 +1348,13 @@ def free(text):
     return None
 
 
+def wallpaper_engine():
+    """Файл самой Wallpaper Engine или None. Её ярлык ведёт в Steam, а тот спрашивает версию и запускает её без окна."""
+    with contextlib.suppress(OSError), winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\WallpaperEngine") as key:
+        path = winreg.QueryValueEx(key, "installPath")[0]
+        return path if os.path.exists(path) else None
+
+
 def launch(target, name=""):
     """Открыть программу или сайт, а если сказали «на втором мониторе», то там."""
     where, before = only.where, dict(every_window())
@@ -1354,11 +1365,20 @@ def launch(target, name=""):
         with awake(browser):
             os.startfile(program(browser, full=True), arguments=target)
         return
-    os.startfile(target)
+    engine = Path(target).stem == "Wallpaper Engine" and wallpaper_engine()
+    if engine:
+        os.startfile(engine, arguments="-showbrowse")
+    else:
+        os.startfile(target)
     if where:
-        time.sleep(3)  # shortcut: ждём окно на глаз, следить за его появлением, если 3 секунд не хватит
+        slow = isinstance(target, Path)  # окно программы может появиться и через 15 секунд, а сайт откроется в верхнем окне
         with among(None):
-            window = next((window for window, _ in windows() if window not in before), None) or named_window(name) or active_window()
+            for wait in [3] + [1] * 15 if slow else [3]:
+                time.sleep(wait)
+                window = next((window for window, _ in windows() if window not in before), None) or named_window(name)
+                if window:
+                    break
+            window = window or not slow and active_window()
             if window:
                 move_window(window, where)
 
@@ -1366,7 +1386,7 @@ def launch(target, name=""):
 def open_or_search(name):
     name = re.sub(r"\b(?:в )?(?:веб|web)(?:[- ]?верси\w+)?(?!\w)", "в браузере", name, flags=re.I)
     site = re.search(r"\b(?:в браузере|сайт|вкладку|в новой вкладке)\b", name, re.I)
-    name = re.sub(r"\b(?:в браузере|сайт|(?:новую )?вкладку(?: с(?= ))?|в новой вкладке|на компьютере|на компе|пожалуйста)\b", "", name, flags=re.I)
+    name = re.sub(r"\b(?:в браузере|сайт|(?:новую )?вкладку(?: с(?= ))?|в новой вкладке|на компьютере|на компе|(?:в|из|через) (?:стим\w*|steam)|пожалуйста)\b", "", name, flags=re.I)
     name = re.sub(r"^(?:(?:мне|на|в|во|программу|приложение|игру|папку) )+", "", " ".join(name.split()), flags=re.I)
     if not name:  # «открыть новую вкладку»
         raise Unclear("Не понял, что открыть")
@@ -1584,7 +1604,8 @@ def single(text):
     global asked
     text = re.sub(r"(?<=\w)[- ]ка\b", "", text.strip(" .!?"))
     said = clean(text)
-    known = {old: phrase for old, phrase in learned().items() if phrase}
+    taught = learned()
+    known = {old: phrase for old, phrase in taught.items() if phrase}
     if said in known:
         return command(known[said])
     each, spot = everywhere(said), located(said)
@@ -1597,7 +1618,10 @@ def single(text):
     if spot and spot[2]:
         return on_screen(*spot)
     try:
-        return execute(free(text) or text)
+        answer = execute(free(text) or text)
+        if said in taught:  # раньше не понял, а теперь справился: учить больше нечему
+            learn(said, None)
+        return answer
     except Unclear as unclear:
         answer, *search = unclear.args
     heard = tokens(said)
@@ -1614,6 +1638,10 @@ def single(text):
         phrase = next(name for name in WINDOW if WINDOW[name] == WINDOW[phrase])
     if phrase != said and sure >= 0.75:
         return ("" if sure == 1 else f"Понял как «{phrase}». ") + command(phrase)
+    if strange and len(heard) > 1 and kind(text) != "открой" and all(word[0] == "?" or word == "открой" for word in heard):
+        name = " ".join(word for word in text.split() if tokens(word) != ["открой"])
+        if find_program(name):  # «эксель открой», «wall pepper engine». А одно слово может быть случайным
+            return single("открой " + name)
     if search:
         os.startfile(search[0])
     elif phrase != said and sure >= 0.5:
