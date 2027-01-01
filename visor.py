@@ -215,7 +215,7 @@ VERBS = {
     "убери": "убер убир убра без.",
     "удали": "удал",
     "выйди": "выйд выйт выход вылез",
-    "сверни": "сверн свора спряч скрой скрыт скрыв",
+    "сверни": "сверн свери свора спряч скрой скрыт скрыв",
     "разверни": "разверн развора раскр растян",
     "верни": "верн восстан возвра",
     "вернись": "вернис вернутьс вернусь",
@@ -331,8 +331,8 @@ LIGHT = {"открой", "играть", "переключи", "обратно",
          "браузер", "программа", "игра", "папка", "режим", "текст"}
 STOP = set("""
     да в во на и с со к ко из до от по у за для про под а но же ли бы то там тут здесь вот уже еще сейчас сразу быстро быстренько срочно скорее
-    мне нам себе меня мой мою мои моя мое моего моей моих наш свой свою свои этот эта эту это эти этого этой этом ту тот того та те почти
-    сюда туда штуку штука между онлайн веб web процент процента процентов процентах какую нибудь любую ну давай давайте дай пожалуйста плиз
+    мне нам себе меня мой мою мои моя мое моего моей моих моем моим наш свой свою свои этот эта эту это эти этого этой этом ту тот того та те почти
+    сюда туда вон только штуку штука между онлайн веб web процент процента процентов процентах какую нибудь любую ну давай давайте дай пожалуйста плиз
     сделай сделать сделаем поставь поставить ставь можешь можно могу хочу хочется надо нужно нужен нужна нужны прошу просил пусть
     где что как какая какой какие какое теперь чуть немного чуточку немножко слегка короче типа блин нафиг ладно хорошо ок окей ой ох эй
     сири визор привет слушай я ты он она его ее их нажми нажать жми тыкни кликни выбери сегодня завтра улице снова опять раз разок
@@ -353,13 +353,23 @@ AFTER = rf"\s*(?:\b{UNIT} )?\bчерез(?: {TIME})+"  # «через 1 час 2
 
 FILLER = r"(?:вс[её](?=,)|сири|привет|визор|эй|ну|давай|слушай|пожалуйста|короче|типа|блин|плиз|можешь|можно|хочу|я|надо|нужно|нужен|нужна|мне|а|так|ок|окей|сначала(?! видео| ролик| включи$| начни$)|потом|затем)"
 FREE_TEXT = ("запиши", "напечатай", "найди", "переведи", "напомни")  # после них идёт любой текст, его не делим и не меняем
+SCREENS = {"перв": "первый", "главн": "главный", "основн": "основной", "втор": "второй", "друг": "другой",
+           "сосед": "соседний", "лев": "левый", "прав": "правый", "больш": "большой", "маленьк": "маленький"}
+SCREEN_NOUN = r"(?:мон|экран|диспле)\w*"
+SIDES = "|".join(side + r"(?=\w+ мон)" if side in ("больш", "маленьк") else side for side in SCREENS)  # «большой экран» это «во весь экран»
+MOVE = (r"(?:(?:перенеси|перенести|перемести|переместить|перекинь|передвинь|перетащи|закинь|отправь|поставь)"
+        rf"(?: (.+?))? )?на ({SIDES})\w* {SCREEN_NOUN}(?: (.+))?")
+# Где искать окно: «на втором мониторе», «со второго экрана», «второй хром». А «на второй монитор» это куда перенести
+SPOT = re.compile(rf"(?:\b(на|в|во|с|со|из) )?\b({SIDES})н?(ый|ий|ой|ое|ее|ую|юю|ая|яя|ом|ем|ого|его)\b(?: ({SCREEN_NOUN}))?")
+ONE_SCREEN = rf"(?:на )?(?:(?:{SIDES})н?[ое]м|[12])(?: {SCREEN_NOUN})?"
+# Каждое окно программы: «сверни оба хрома», «закрой все окна хрома», «сверни хром и на первом и на втором мониторе»
+EACH = re.compile(rf"(?:\bи )?\b(?:{ONE_SCREEN},? и {ONE_SCREEN}|(?:на )?(?:двух|2) {SCREEN_NOUN}(?<=ах)"
+                  rf"|(?:на )?(?:оба|обе|обоих|обеих|всех|каждом|все(?: окна)?)(?: {SCREEN_NOUN})?|везде|(?:два|две|2)(?= (?:окна )?(?:хром|браузер)а)|(?=(?:хром|браузер)ы))\b")
+ODD_SCREEN = re.compile(rf"\b(?:на|с|со) (?!{SIDES})\w+ мон\w*[еа]\b")  # «на дальнем мониторе»: это на каком?
 # Перед числом и условием не делим: «таймер на 1 час и 20 минут», «выключи комп, если я усну»
 NEXT = (r"(?:[,;.]?\s(?:(?:и|а)\s)?(?:потом|затем|после этого)\s|[,;.]?\s(?:и|а также)\s|[,;.]\s)"
-        rf"(?!\d|котор|если|когда|пока\b|чтоб|(?:{'|'.join(NUMBERS)})\b|(?:на комп\w*|на пк|на ютубе|в браузере)\W*$)")
-SCREENS = {"перв": "первый", "главн": "главный", "основн": "основной", "втор": "второй", "друг": "другой",
-           "сосед": "соседний", "лев": "левый", "прав": "правый"}
-MOVE = (r"(?:(?:перенеси|перенести|перемести|переместить|перекинь|передвинь|перетащи|закинь|отправь|поставь)"
-        rf"(?: (.+?))? )?на ({'|'.join(SCREENS)})\w* (?:мон|экран|диспле)\w*(?: (.+))?")
+        rf"(?!\d|котор|если|когда|пока\b|чтоб|(?:{'|'.join(NUMBERS)})\b|(?:на комп\w*|на пк|на ютубе|в браузере)\W*$"
+        rf"|(?:и )?{ONE_SCREEN}(?:,? и {ONE_SCREEN})?\W*$)")
 # Где искать: «на ютубе», «в картинках»
 PLACE = rf"((?:{'|'.join(start for starts in SEARCH.values() for start in starts)})\w*)"
 LOOK = r"(?:найди|найти|поищи|ищи|загугли|погугли|гугли|пробей|забей|вбей|набери|введи|напиши)"
@@ -390,7 +400,7 @@ MAYBE_FREE = [(re.compile(start, re.I), said) for start, said in {
     rf"(?:{LOOK}|{SHOW})(?: мне)? (?P<text>.+) (?:на|в|во) (?P<place>{PLACE})": "найди на {place} {text}",
     rf"(?:{LOOK}|{SHOW})(?: мне)? (?:на|в|во) (?P<place>{PLACE}) (?P<text>.+)": "найди на {place} {text}",
     rf"(?:{LOOK}|{SHOW})(?: мне)? (?:видео|ролик\w*|видос\w*)(?: про| о| об)? (?P<text>.+)": "найди на ютубе {text}",
-    r"(?P<place>(?:ютуб|youtube|гугл|google)) (?P<text>.+)": "найди на {place} {text}",
+    r"(?!(?:гугл|google) (?:хром|chrome))(?P<place>(?:ютуб|youtube|гугл|google)) (?P<text>.+)": "найди на {place} {text}",
     rf"(?!(?:{LOOK}|{SHOW}) )(?P<text>.+) {IN_LANGUAGE}": "переведи на {language} {text}",
 }.items()]
 YES = ("да", "ага", "угу", "верно", "точно", "правильно", "конечно", "именно", "давай", "ок", "окей", "да давай", "да верно", "да да")
@@ -467,7 +477,7 @@ WINDOW = phrases({
     40010: "история, история браузера, открой историю, покажи историю",
     40011: "закладки, открой закладки, покажи закладки",
     40012: "загрузки браузера, открой загрузки браузера",
-    0xF060: "закрой окно, закрой программу, закрой игру, выключи программу, выключи игру, выйди из игры, выйди из программы",
+    0xF060: "закрой окно, выключи окно, закрой программу, закрой игру, выключи программу, выключи игру, выйди из игры, выйди из программы",
     0xF020: "сверни окно, убери окно, окно вниз, опусти окно, сверни, сверни программу, убери программу, сверни игру",
     0xF030: "разверни окно, разверни, верни окно, верни программу, верни игру, верни свернутое окно, открой свернутое, разверни свернутое окно, верни окно обратно, открой окно обратно, "
             "окно на весь экран, разверни окно на весь экран, увеличь окно, увеличь окно на весь экран",
@@ -517,17 +527,40 @@ def press(*codes):
         ctypes.windll.user32.keybd_event(code, 0, 2, 0)
 
 
-def program(window):
+def program(window, full=False):
+    """Имя .exe, которому принадлежит окно, или полный путь к нему."""
     pid = wintypes.DWORD()
     ctypes.windll.user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
     process = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
     path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
     ctypes.windll.kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
     ctypes.windll.kernel32.CloseHandle(process)
-    return os.path.basename(path.value).lower()
+    return path.value if full else os.path.basename(path.value).lower()
+
+
+class Only(threading.local):
+    """Среди каких окон искать и на каком мониторе открывать, когда сказали «на втором мониторе». Команды идут в разных потоках."""
+    windows = where = None
+
+
+only = Only()
+
+
+@contextlib.contextmanager
+def among(found, where=None):
+    """Пока выполняется блок, VISOR видит только эти окна."""
+    before, only.windows, only.where = (only.windows, only.where), found, where
+    try:
+        yield
+    finally:
+        only.windows, only.where = before
 
 
 def windows():
+    return [(window, title) for window, title in every_window() if only.windows is None or window in only.windows]
+
+
+def every_window():
     """Видимые окна [(окно, заголовок)] сверху вниз, без самого VISOR."""
     user32, dwm, found = ctypes.windll.user32, ctypes.windll.dwmapi, []
 
@@ -546,16 +579,24 @@ def windows():
     return [(window, title) for window, title in found if title != "Program Manager"]  # это сам рабочий стол
 
 
-def browser_window():
-    """Верхнее несвёрнутое окно браузера или None. У всплывашек вроде «Закладка добавлена» есть окно-хозяин, их пропускаем."""
+def browsers(hidden=False):
+    """Окна браузеров сверху вниз, без свёрнутых. У всплывашек вроде «Закладка добавлена» есть окно-хозяин, их пропускаем."""
     user32 = ctypes.windll.user32
-    return next((window for window, _ in windows() if not user32.IsIconic(window) and not user32.GetWindow(window, 4)
-                 and program(window) in BROWSERS), None)
+    return [window for window, _ in windows() if (hidden or not user32.IsIconic(window)) and not user32.GetWindow(window, 4)
+            and program(window) in BROWSERS]
+
+
+def browser_window(fits=bool):
+    """Верхний браузер, а если есть подходящий, то он: «пропусти рекламу» это про Ютуб, даже когда сверху другой Хром."""
+    found = browsers()
+    return next(filter(fits, found), next(iter(found), None))
 
 
 def active_window():
     """Активное окно или None, если это рабочий стол. Если впереди сам VISOR, уступает место окну под ним."""
     user32, owner, found = ctypes.windll.user32, wintypes.DWORD(), [window for window, _ in windows()]
+    if only.windows is not None:  # активное на другом мониторе: верхнее там
+        return next((window for window in found if not user32.IsIconic(window)), None)
     active = user32.GetForegroundWindow()
     user32.GetWindowThreadProcessId(active, ctypes.byref(owner))
     if owner.value == os.getpid():
@@ -571,12 +612,9 @@ minimized = []  # окна, свёрнутые через VISOR, последн�
 
 def minimized_window():
     """Последнее свёрнутое через VISOR окно, а если таких нет и активного тоже нет, то любое свёрнутое."""
-    iconic = ctypes.windll.user32.IsIconic
-    while minimized:
-        window = minimized.pop()
-        if iconic(window):
-            return window
-    return None if active_window() else next((window for window, _ in windows() if iconic(window)), None)
+    hidden = [window for window, _ in windows() if ctypes.windll.user32.IsIconic(window)]
+    last = next((window for window in reversed(minimized) if window in hidden), None)
+    return last or (None if active_window() else next(iter(hidden), None))
 
 
 def alias(name):
@@ -605,14 +643,14 @@ def program_window(name):
 
 def named_window(name):
     """Окно программы или браузер, если это открытый в нём сайт."""
-    return program_window(name) or (browser_window() if site_open(name) else None)
+    return program_window(name) or site_window(name)
 
 
-def site_open(name):
-    """Открыт ли этот сайт сейчас в браузере: его имя есть в заголовке вкладки."""
-    title = dict(windows()).get(browser_window(), "").rpartition(" - ")[0]
-    wanted = SITES.get(name) or SITES.get(alias(name))
-    return any(re.search(rf"(?<!\w){re.escape(known)}(?!\w)", title, re.I) for known, address in SITES.items() if address == wanted)
+def site_window(name):
+    """Браузер, в котором сейчас открыт этот сайт: его имя есть в заголовке вкладки."""
+    wanted, titles = SITES.get(name) or SITES.get(alias(name)), dict(windows())
+    return next((window for window in browsers() for known, address in SITES.items() if address == wanted
+                 and re.search(rf"(?<!\w){re.escape(known)}(?!\w)", titles.get(window, "").rpartition(" - ")[0], re.I)), None)
 
 
 def tell(window, action):
@@ -655,6 +693,8 @@ def pick_monitor(screens, current, where):
         return screens[1]
     if where in ("лев", "прав"):
         return (min if where == "лев" else max)(screens, key=lambda screen: screen[0][0])
+    if where in ("больш", "маленьк"):
+        return (max if where == "больш" else min)(screens, key=lambda screen: screen[0][2] - screen[0][0])
     return screens[(screens.index(current) + 1) % len(screens)]
 
 
@@ -804,10 +844,17 @@ def is_full(window):
     return not ctypes.windll.user32.GetWindowLongW(window, -16) & 0xC00000  # без заголовка = на весь экран
 
 
-def fullscreen(window, on):
+def fullscreen(on):
+    found = browsers()
+    if not found:
+        return "Не нашёл открытый браузер"
     if not on:
-        return tell(window, 34030) if is_full(window) else "Полный экран не включён"
-    video = on_youtube(window) or powershell(PLAYER, str(window))
+        window = next(filter(is_full, found), None)
+        return tell(window, 34030) if window else "Полный экран не включён"
+    # Из нескольких браузеров сначала ищем тот, где точно плеер, а не просто страница, на которой можно нажать F
+    checks = (PLAYER + "if (-not $best) { exit 3 }", PLAYER) if len(found) > 1 else (PLAYER,)
+    video = next((window for check in checks for window in found if on_youtube(window) or powershell(check, str(window))), None)
+    window = video or found[0]
     if is_full(window):
         if not video:
             return "Уже на весь экран"
@@ -830,7 +877,7 @@ def fullscreen(window, on):
 
 def rewind(seconds):
     """Перемотать на столько секунд, отрицательные назад."""
-    window = browser_window()
+    window = browser_window(on_youtube)
     if powershell(SHIFT, str(float(seconds))):
         return "Готово"
     if not window or not on_youtube(window):
@@ -1049,6 +1096,12 @@ USED = {word: len({action[1] if action[0] in VERBS else action for _, action, wo
 
 ENDING = {"закрой", "выключи", "убери", "удали", "отмени", "стоп", "выйди"}  # их сами не додумываем
 REFUSE = {"не", "?сколько", "?кто"}  # запрет или вопрос, а не команда
+OWNERS = {*NAMES.values(), "браузер", "окно"}  # у чего бывает окно
+TURN = {"закрой", "выключи", "убери", "сверни", "разверни", "верни"}  # что делают с окном, которое уже открыто
+SHOWS = {"открой", "переключи"}
+STAY = {"разверни", "полный", "убери", "верни", "вернись", "обратно", "переключи"}  # «разверни на второй монитор»: окно просят туда перенести
+WHICH = (r",? ?\b(?:(?:тот|та|то),? )?(?:котор\w+|что|где)\b|\b(?:сейчас|у меня|находит\w*|стоит|висит|лежит|запущен\w*|расположен\w*"
+         r"|открыт(?:а|о|ы|ый|ая|ое|ую)?)\b")  # «хром, который открыт на втором мониторе»
 
 
 @functools.cache
@@ -1102,12 +1155,97 @@ def risky(phrase):
             or phrase.startswith("закрой ") and not any(phrase in table for table in (WINDOW, FULLSCREEN, SKIP_AD)))
 
 
+def numbered(said):
+    """Мониторы всегда одними словами: «на 2 мониторе», «справа», «сверни хром на втором» -> «на втором мониторе», «на правом мониторе»."""
+    def words(found):
+        noun = found[1] or found[4]
+        return ("перв" if "1" in found.groups() else "втор") + {"е": "ом ", "а": "ого ", "я": "ого "}.get(noun[-1], "ой ") + noun
+
+    def second(found):  # «2 хром», «хром номер 2» -> «второй хром», но не «дота 2»
+        word = found[2] or found[3]
+        return f"{'первый' if '1' in found.groups() else 'второй'} {word}" if tokens(word) == ["браузер"] else found[0]
+
+    def inside(found):  # «закрой вкладку во втором хроме» -> «закрой вкладку на втором мониторе»
+        here = found[1] != "на" or found[3][-1] == "е"
+        return f"на {found[2]}ом мониторе" if here and {*(tokens(found[3]) or ["?"])} <= OWNERS else found[0]
+
+    said = re.sub(r"\b([12])-(?:м|й|ом|ый|ой|го|ого)\b", r"\1", digits(said))
+    if {*tokens(said)} & TURN and {*tokens(said)} & OWNERS:  # «сверни хром на 2»
+        said = re.sub(r"\bна ([12])$", lambda found: f"на {'перв' if found[1] == '1' else 'втор'}ом мониторе", said)
+    said = re.sub(rf"\b(на|во?) ({SIDES})н?[ое]м (?:окне )?(\w+)", inside, said)
+    said = re.sub(rf"\b(?:мо|наш|эт|т)(?:ем|его|ий|й|ом|ого|от) (?=(?:мо\w+ )?(?:{SIDES}|мон|экран|диспле))", "", said)  # «на моем втором мониторе»
+    for other, side in (("не ?(?:главн|основн)|дополнительн|боков|запасн", "втор"), ("основн", "главн"), ("соседн?", "друг")):
+        said = re.sub(rf"\b(?:{other})(\w+)(?= {SCREEN_NOUN})",
+                      lambda found: side + {"ый": "ой", "ий": "ой", "ем": "ом", "его": "ого"}.get(found[1], found[1]), said)
+    said = re.sub(rf"\b({SCREEN_NOUN}) (?:номер )?([12])\b|\b([12]) ({SCREEN_NOUN}\b(?<!ах))", words, said)
+    said = re.sub(r"\b([12]) (\w+[^а\W])\b|\b(\w+) (?:номер )?([12])$", second, said)
+    if "вкладк" not in said or re.search(r"\b(?:нов|созда|добав|(?:хром|браузер|окн)\w*,? (?:котор\w+ )?с(?:лев|прав)а)", said):  # «вкладка справа» это соседняя
+        said = re.sub(r"\bс(прав|лев)а\b", r"на \1ом мониторе", said)
+    bare = re.search(rf"\b(?:на ({SIDES})н?(?:([ыио]й)|[ое]м)|(?:с|со) (?:{SIDES})н?[ое](го))(?=$| (\w+))", said)
+    after = bare and bare[4] and tokens(bare[4])  # «на втором хром», но не «на втором канале»
+    if bare and (not after or after[0][0] != "?" and after[0] != "экран" or re.search("[аеоуюя]й$", bare[4])) and not (bare[2] and after and after[0] in OWNERS) and (not bare[2] or bare[1] in ("главн", "основн") or {*tokens(said)} & {"перенеси", *TURN, *OWNERS}):
+        said = said[:bare.end()] + (" монитор" if bare[2] else " монитора" if bare[3] else " мониторе") + said[bare.end():]
+    return said
+
+
+def unplaced(part):
+    """«дискорд на втором» -> ("дискорд", " на втором мониторе"). У «дискорд на второй монитор» места нет, его просят перенести."""
+    said = numbered(clean(part)).replace(".", " ")
+    spot = SPOT.search(said)
+    here = spot and spot[4] and spot[3] in ("ом", "ем", "ого", "его")
+    return (" ".join(SPOT.sub(" ", said, 1).split()), " " + spot[0]) if here else (said, "")
+
+
+def everywhere(said):
+    """«сверни оба хрома», «закрой хром на обоих мониторах» -> «сверни браузер», «закрой браузер»: так с каждым его окном. Или None."""
+    said = digits(said)
+    heard = {*tokens(EACH.sub(" ", said))} - {"окно", "все"} if EACH.search(said) else set()
+    turn, owner = heard & TURN, heard & OWNERS
+    return f"{turn.pop()} {owner.pop()}" if len(heard) == 2 and turn and owner else None
+
+
+def located(said):
+    """Где искать окно: «сверни хром на втором мониторе» -> ("сверни хром", "втор", 2), «сверни второй хром» -> 1, а 0 значит «не уверен».
+
+    None, если окно просят туда перенести.
+    """
+    said = " ".join(re.sub(WHICH, " ", numbered(said)).split())
+    text = free(said) or said
+    search = kind(text) in FREE_TEXT
+    for spot in SPOT.finditer("" if said in ACTIONS or everywhere(said) else said):
+        before, side, ending, noun = spot.groups()
+        rest = " ".join((said[:spot.start()] + " " + said[spot.end():]).split())
+        heard, acts = {*tokens(rest)}, does(rest)
+        here = before in ("на", "в", "во") and ending in ("ом", "ем") or before in ("с", "со", "из") and ending in ("ого", "его")
+        there = before in ("на", "в", "во") and not here
+        if search:  # «включи котиков на ютубе на втором мониторе», но не «найди, как повернуть картинку на втором мониторе»
+            fits = here and noun and spot.end() == len(said) and kind(text) == "найди" and re.match(SHOW, said)
+        elif "перенеси" in heard:  # «перенеси хром со второго монитора на первый», «перенеси второй хром на первый монитор»
+            fits = (here and noun or not before and not noun and heard & OWNERS) and (before in ("с", "со", "из") or SPOT.search(rest))
+        elif noun:
+            fits = (heard & VERBS.keys() or acts and acts[0] != "открой") and heard != {"открой", "окно"} and not (there and heard & STAY)
+        else:  # «сверни второй хром», «закрой правое окно», «переключись на второй хром»
+            show = heard & SHOWS and heard & OWNERS - {"окно"}
+            fits = (not before or before == "на" and show) and (show or heard & TURN and heard & OWNERS) and heard <= TURN | OWNERS | SHOWS | {"полный", "экран"}
+        if fits:
+            owner = next((word for word in rest.split() if {*tokens(word)} & OWNERS - {"окно"}), None)
+            if owner and heard & SHOWS and (not noun or "переключи" in heard):  # окно уже есть, открывать ещё одно не просят
+                rest = "разверни " + owner
+            if "перенеси" in heard and not SPOT.search(rest):
+                rest += " на другой монитор"
+            if heard <= TURN:  # «сверни второй монитор»
+                rest = "сверни все" if heard <= {"сверни", "убери"} else "разверни окно" if heard <= {"разверни", "верни"} else rest
+            sure = noun or owner or not heard & {"закрой", "выключи"}  # «закрой второе окно»: лучше переспросить
+            return rest, side, 2 if noun else 1 if sure else 0
+    return None
+
+
 def measured(said):
     """Команда с монитором, временем или громкостью, сказанная в любом порядке, -> она же привычными словами. Или None."""
-    screen = re.search(rf"(?:\b(?:на|в|во) )?(?:\b({'|'.join(SCREENS)})\w* (?:мон|экран|диспле)\w*|\b(?:мон|экран)\w* (?:номер )?([12])\b"
-                       rf"|\b([12]) (?:мон|экран)\w*)|\bна (главн|основн)\w*$", said)
+    said = numbered(said)
+    screen = re.search(rf"(?:\b(?:на|в|во) )?\b({SIDES})\w* {SCREEN_NOUN}", said)
     if screen:
-        where = "на " + SCREENS[{"1": "перв", "2": "втор"}.get(where := next(filter(None, screen.groups())), where)] + " монитор"
+        where = f"на {SCREENS[screen[1]]} монитор"
         rest = tokens(said.replace(screen[0], " "))
         name = " ".join(word.strip("?") for word in rest if word not in {**VERBS, **QUALITIES}
                         and word not in ("окно", "программа", "игра", "экран", "видео")) or ("браузер" if "видео" in rest else "окно")
@@ -1115,7 +1253,7 @@ def measured(said):
             return None
         if "разверни" in rest or "полный" in rest:
             return f"перенеси {name} {where} и разверни {name}", 1
-        return (f"открой {name} и {where}" if "открой" in rest and name != "окно" else f"перенеси {name} {where}"), 1
+        return f"перенеси {name} {where}", 1
     heard = tokens(re.sub(rf"\b(?:(?:на|через) )?{TIME}(?: {TIME})*", " ", said))
     if REFUSE & {*heard}:
         return None
@@ -1158,6 +1296,10 @@ def understand(said):
         said = re.sub(r"\bкино(?:шк\w*)?\b(?! поиск)", "видео", said)
     said = re.sub(r"\b(?:([1-8]) вкладк\w*|вкладк\w* (?:номер )?([1-8])\b)",
                   lambda number: ORDINALS[int(number[1] or number[2]) - 1] + " вкладка", said)
+    each, spot = everywhere(said), located(said)
+    if each or spot:
+        phrase, sure = understand(each or spot[0])
+        return f"{phrase} на {'обоих мониторах' if each else spot[1] + 'ом мониторе'}", sure if each or spot[2] else min(sure, 0.6)
     found = measured(said)
     if found:
         return found
@@ -1165,7 +1307,7 @@ def understand(said):
     if "слишком" in heard and {"увеличь", "уменьши"} & {*heard}:  # «слишком мелко» это просьба увеличить
         heard = [{"увеличь": "уменьши", "уменьши": "увеличь"}.get(word, word) for word in heard if word != "слишком"]
     phrase, score = closest(heard)
-    if risky(phrase) and any(word[0] == "?" for word in heard):
+    if risky(phrase) and any(word[0] == "?" for word in heard) or ODD_SCREEN.search(numbered(said)):
         score = min(score, 0.6)
     words = said.split()
     for cut in range(1, len(words) if score < 0.95 else 0):  # «открой стим сверни все»: две команды без «и»
@@ -1202,6 +1344,25 @@ def free(text):
     return None
 
 
+def launch(target, name=""):
+    """Открыть программу или сайт, а если сказали «на втором мониторе», то там."""
+    where, before = only.where, dict(every_window())
+    browser = next(iter(browsers(hidden=True)), None) if where and str(target).startswith("http") else None
+    if browser:  # адрес откроет то окно браузера, которое было активным последним
+        if ctypes.windll.user32.IsIconic(browser):
+            tell(browser, 0xF120)
+        with awake(browser):
+            os.startfile(program(browser, full=True), arguments=target)
+        return
+    os.startfile(target)
+    if where:
+        time.sleep(3)  # shortcut: ждём окно на глаз, следить за его появлением, если 3 секунд не хватит
+        with among(None):
+            window = next((window for window, _ in windows() if window not in before), None) or named_window(name) or active_window()
+            if window:
+                move_window(window, where)
+
+
 def open_or_search(name):
     name = re.sub(r"\b(?:в )?(?:веб|web)(?:[- ]?верси\w+)?(?!\w)", "в браузере", name, flags=re.I)
     site = re.search(r"\b(?:в браузере|сайт|вкладку|в новой вкладке)\b", name, re.I)
@@ -1214,7 +1375,7 @@ def open_or_search(name):
         name = alias(name)
         target = find_target(name, site)
     if target:
-        os.startfile(target)
+        launch(target, name)
         return f"Открываю {name}"
     if site:  # просили сайт, но адрес не разобрать
         raise Unclear(f"Не понял адрес, ищу {name}", "https://www.google.com/search?q=" + quote_plus(name))
@@ -1252,10 +1413,19 @@ def together(first, second, comma, listed):
         main = words - (BARE - {"музыка", "звук", "вкладка", "экран"})  # «закрой программу, стим»
         return does(part) == whole or words <= covered or main and main <= covered and not orders(b)
 
+    def place(part):  # «на втором мониторе», «в хроме на втором мониторе», «на обоих мониторах»: это место, а не команда
+        rest, spot = unplaced(part)
+        return re.fullmatch(rf"(?:{SIDES})\w* {SCREEN_NOUN}", numbered(part)) or EACH.fullmatch(part) or spot and re.match(rf"{IN}\b", numbered(part)) and not orders(part) and (does(rest) or ["открой"])[0] == "открой"
+
     # «закрой дискорд, хром» это список, а «закрой дискорд, он мешает» нет: такой программы на компьютере не найти
     listed = listed and not orders(b) and bool(find_target(b, None) or named_window(b))
     if kind(b) in FREE_TEXT or free(second):
         return both
+    only_verb, spot = {*tokens(a)} <= VERBS.keys(), unplaced(b)[1]
+    if comma and (place(a) or place(b)
+                  or spot and not orders(b) and (only_verb and kind(a) in ("открой", "обнови", *TURN) or a in names and re.match(rf"{IN}\b", b))  # «сверни, хром на втором мониторе»
+                  or unplaced(a)[1] and not spot and not orders(a) and {*tokens(b)} & {"полный", *TURN}):  # «хром на втором мониторе, сверни»
+        return one
     if does(a) and does(a) == does(b):
         again = {*tokens(a)} == {*tokens(b)} or "еще" in b  # «громче, громче» просят дважды
         return [first] if does(a) in TOGGLES or comma and not again else both
@@ -1264,15 +1434,16 @@ def together(first, second, comma, listed):
     full, zoom = ACTIONS["во весь экран"], ACTIONS["крупнее"]
     if {does(a), does(b)} == {full, zoom}:  # «на весь экран, мелко»: саму страницу увеличивать не просят
         return [first if does(a) == full else second]
-    only_verb = {*tokens(a)} <= VERBS.keys()
     if not does(a) and only_verb or re.search(rf"\b{IN}$", a):  # не закончена: «открой, блендер»
         return one
     if not does(b) and tokens(b) and {*tokens(b)} <= VERBS.keys() and not orders(a):  # «дискорд, закрой»
         return one
     phrase, whole = understand(f"{a} {b}")[0], does(f"{a} {b}")
+    if does(a) and kind(a) not in ("открой", *TURN) and not phrase.startswith("перенеси") and any(understand(part)[0].startswith("перенеси") for part in (a, b)):
+        return both  # «погромче, на другой монитор»
     if whole and not orders(b) and b not in ACTIONS:  # уточнение: «верни, вкладку», «поиграть, в доту», «убери рекламу, с ютуба»
-        place = re.match(rf"{IN}\b", b)
-        if bare(b) and not listed or place and (only_verb and does(b) == whole or orders(a) and (not does(b) or place[0] in ("с", "со", "из"))):
+        inside = re.match(rf"{IN}\b", b)
+        if bare(b) and not listed or inside and (only_verb and does(b) == whole or orders(a) and (not does(b) or inside[0] in ("с", "со", "из"))):
             return one
     moved = re.match(r"(?:перенеси|открой) (.+?) (?:и )?на \w+ монитор", phrase)
     if whole and " и " not in phrase and not (moved and does(a) and not (moved[1] in names and (a in names or moved[1] not in a))):
@@ -1286,6 +1457,7 @@ def split(text):
     """«открой ютуб и сделай погромче» -> две команды, а «хватит, останови видео» -> одна."""
     text, parts, comma = re.sub(r"\b(след|пред|сек|мин|ч)\. ", r"\1 ", " ".join(text.split())), [], False
     while text:
+        wish = parts and re.match(r"хочу ", text, re.I)
         text = re.sub(rf"^(?:{FILLER}[, ]+)+", "", text, flags=re.I)
         text = re.sub(r"^(\w+), (?:пожалуйста|плиз),? ", r"\1 ", text, flags=re.I)
         cut = None if kind(text) in FREE_TEXT else re.search(NEXT, text, re.I)
@@ -1293,7 +1465,10 @@ def split(text):
             cut = None  # а «ютуб открой, засеки 20 минут» это не поиск
         part, text = (text[:cut.start()], text[cut.end():]) if cut else (text, "")
         if not re.fullmatch(FILLER + r"?\W*", part, re.I):
-            listed = any(kind(old) in ("открой", "закрой", "выключи") for old in parts)  # «закрой дискорд, хром»
+            if wish and unplaced(part)[0] in {**APPS, **SITES}:  # «закрой дискорд, хочу ютуб»: это не список
+                part = wish[0] + part
+            listed = any(kind(old) in ("открой", "закрой", "выключи") or kind(old) in TURN and alias(unplaced(old)[0].partition(" ")[2]) in {**APPS, **SITES}
+                         for old in parts)  # «закрой дискорд, хром»
             parts[-1:] = together(parts[-1], part, comma, listed) if parts else [part]
         comma = cut and not re.search(r"\w", cut[0])
     return parts or [""]
@@ -1340,24 +1515,39 @@ def command(text):
         return "Ладно. Научи меня на странице"
     if waiting:  # «нет, следующая вкладка»
         text = re.sub(r"^\W*нет\b\W*", "", text, flags=re.I)
-    answers, same, name, question = [], "", "", None
-    parts = split(text)
+    answers, same, name, where, question = [], "", "", "", None
+    parts, names = split(text), {**APPS, **SITES}
+
+    for at in range(len(parts) - 1, 0, -1):  # «закрой хром и дискорд на втором мониторе»: оба там
+        (owner, place), (before, other) = unplaced(parts[at]), unplaced(parts[at - 1])
+        if place and owner in names and not other and (before in names or kind(before) in ("открой", *TURN)):
+            parts[at - 1] += place
+        there = kind(before) == "перенеси" and not SPOT.search(before) and re.fullmatch(MOVE, "перенеси " + numbered(clean(parts[at])))
+        if there:  # «перенеси хром и дискорд на второй монитор»
+            parts[at - 1] += f" на {SCREENS[there[2]]} монитор"
     for number, part in enumerate(parts, 1):
-        if same and part.lower().replace("ё", "е") in {**APPS, **SITES}:  # «закрой хром и дискорд»
+        if same and unplaced(part)[0] in names and not (same.startswith("перенеси") and unplaced(part)[1]):  # «закрой хром и дискорд»
             part = same.format(part)
         elif same.startswith("перенеси") and not re.fullmatch(MOVE, part, re.I) and re.fullmatch(MOVE, "перенеси " + part, re.I):
             part = "перенеси " + part  # «перенеси хром на левый монитор и дискорд на правый монитор»
         first = kind(part)
         if first not in FREE_TEXT:
-            if name and {*tokens(clean(part))} in ({"разверни"}, {"сверни"}, {"закрой"}, {"разверни", "полный", "экран"}):
-                part = f"{first} {name}"  # «открой дискорд и сверни»
+            rest, place = unplaced(part)
+            if name and {*tokens(rest)} in ({"разверни"}, {"сверни"}, {"закрой"}, {"разверни", "полный", "экран"}):
+                part = f"{kind(rest)} {unplaced(name)[0] if place else name}{place}"  # «открой дискорд и сверни», «сверни хром на первом и закрой на втором»
             if name:  # «перенеси хром на второй монитор и разверни его»
                 part = re.sub(r"\b(?:его|е[её])\b", lambda _: name, part, flags=re.I)
-            moving = re.fullmatch(MOVE, part, re.I) or re.fullmatch(MOVE, (measured(clean(part)) or [""])[0])
+            spot = located(clean(part))
+            if where and not spot and first not in ("открой", "играть") and not {*tokens(clean(part))} & (OWNERS - {"окно"}):
+                part += where  # «открой ютуб на втором мониторе и во весь экран»
+            core = spot[0] if spot else part
+            if spot:  # а после «сверни хром на втором мониторе» там делать уже нечего
+                where = "" if kind(core) in ("закрой", "выключи", "убери", "сверни") and "вкладк" not in core else f" на {spot[1]}ом мониторе"
+            moving = not spot and len(part) < 200 and (re.fullmatch(MOVE, part, re.I) or re.fullmatch(MOVE, understand(clean(part))[0]))
             if moving:
                 same, name = f"перенеси {{}} на {moving[2]} монитор", moving[1] or moving[3] or "окно"
-            elif first in ("открой", "закрой", "выключи"):
-                same, name = first + " {}", part.partition(" ")[2]
+            elif kind(core) in ("открой", "закрой", "выключи") or kind(core) in TURN and alias(core.partition(" ")[2]) in names:
+                same, name = kind(core) + " {}", core.partition(" ")[2] + (f" на {spot[1]}ом мониторе" if spot else "")
         answers.append(single(part))
         question, asked = asked or question, None
         if number < len(parts) and "Открываю" in answers[-1]:
@@ -1365,6 +1555,28 @@ def command(text):
     asked = question
     answers.sort(key=lambda answer: answer.endswith(SAY_YES))  # вопрос в конце, на него сейчас ответят
     return ". ".join(answers)
+
+
+LOST = "Не нашёл|Не вижу|Нет открытого"
+
+
+def on_screen(rest, where, sure):
+    """Выполнить команду среди окон того монитора, который назвали."""
+    global asked
+    user32, screens = ctypes.windll.user32, monitors()
+    if len(screens) < 2:
+        return "Не вижу второго монитора" if where in ("втор", "друг") else single(rest)
+    screen = pick_monitor(screens, monitor(user32.MonitorFromWindow(user32.GetForegroundWindow(), 1)), where)
+    with among([window for window, _ in windows() if monitor(user32.MonitorFromWindow(window, 2)) == screen], where):
+        answer = single(rest)
+    if asked:
+        asked = tuple(f"{part} на {where}ом мониторе" for part in asked)
+    if not re.search(LOST, answer):
+        return answer
+    heard = {*tokens(rest)}
+    if sure == 2 and heard & {"разверни", "полный"} and heard & {"видео", *OWNERS}:  # там его нет, значит, просят перенести и развернуть
+        return single(f"{rest} на {SCREENS[where]} монитор")
+    return f"{answer} на {where}ом мониторе"
 
 
 def single(text):
@@ -1375,6 +1587,15 @@ def single(text):
     known = {old: phrase for old, phrase in learned().items() if phrase}
     if said in known:
         return command(known[said])
+    each, spot = everywhere(said), located(said)
+    if each:
+        answers = []
+        for window, _ in windows():
+            with among([window]):
+                answers.append(single(each))
+        return next((answer for answer in answers if not re.search(LOST, answer)), "Не нашёл окно: " + each.split(" ", 1)[1])
+    if spot and spot[2]:
+        return on_screen(*spot)
     try:
         return execute(free(text) or text)
     except Unclear as unclear:
@@ -1383,6 +1604,8 @@ def single(text):
     same = next((known[old] for old in known if heard and {*tokens(old)} == {*heard}), None)
     if same:  # научили «сделай красиво», а сказали «ну красиво сделай»
         return command(same)
+    if {*heard} & VERBS.keys() and ODD_SCREEN.search(numbered(said)):
+        return "Не понял, на каком мониторе. Скажи: на первом или на втором"
     phrase, sure = understand(said) if len(said) < 200 else ("", 0)  # таких длинных команд не бывает
     strange = any(word[0] == "?" for word in heard)
     if phrase.removeprefix("открой ") in SITES and re.search(r"\b(?:веб|web|сайт|браузере)\b", said):
@@ -1415,6 +1638,19 @@ def execute(text):
     said = re.sub(r"^(?:(?:открой|создай|сделай|включи|покажи|переключи на|перейди на) )?(\w+)ую вкладку$", r"\1ая вкладка", said)
     if said in KEYS:
         codes, times = KEYS[said]
+        if only.windows is not None and 0x4D in codes:  # Win+M трогает окна всех мониторов
+            hide = 0x10 not in codes
+            for window, _ in windows():
+                if bool(ctypes.windll.user32.IsIconic(window)) != hide:
+                    tell(window, 0xF020 if hide else 0xF120)
+            return "Готово"
+        if only.windows is not None and codes[-1] in (0x21, 0x22, 0x23, 0x24):  # листаем, не забирая фокус
+            window = active_window()
+            if not window:
+                return "Нет открытого окна"
+            with awake(window):
+                player_key(window, codes[-1])
+            return "Готово"
         if codes[0] in (0x11, 0x21, 0x22):  # это клавиши для активного окна, а впереди мог быть сам VISOR
             active_window()
         for _ in range(times):
@@ -1434,19 +1670,18 @@ def execute(text):
             minimized.append(window)
         return tell(window, action)
     if said in SKIP_AD:
-        window = browser_window()
+        window = browser_window(on_youtube)
         if not window:
             return "Не нашёл открытый браузер"
         if click(window, "ytp-(skip-ad|ad-skip)-button"):
             return "Пропустил"
         return "Кнопки «Пропустить» нет: рекламы нет или её нельзя пропустить"
     if said in FULLSCREEN:
-        window = browser_window()
-        return fullscreen(window, FULLSCREEN[said]) if window else "Не нашёл открытый браузер"
+        return fullscreen(FULLSCREEN[said])
     if said in RESTART:
         return rewind(-86400)
     if said in SUBTITLES:
-        window = browser_window()
+        window = browser_window(on_youtube)
         if not window or not on_youtube(window):
             return "Субтитры умею включать только на Ютубе, а он сейчас не открыт"
         with awake(window):
@@ -1473,14 +1708,20 @@ def execute(text):
         name = (moving[1] or moving[3] or "") if moving else resizing[2]
         if resizing and resizing[1] == "разверни" and name in SITES and name not in APPS:  # «разверни ютуб» это про видео
             return execute("на весь экран")
-        window = named_window(name)
+        hidden = [window for window, _ in windows() if ctypes.windll.user32.IsIconic(window)]
+        if hidden and resizing and resizing[1] == "разверни" and "весь экран" not in said:  # из двух Хромов возвращаем свёрнутый
+            with among(hidden):
+                hidden = named_window(name)
+        else:
+            hidden = None
+        window = hidden or named_window(name)
         if not window:
             raise Unclear(f"Не нашёл окно: {name}" if name else "Нет открытого окна")
         if moving:
             return move_window(window, moving[2])
         if resizing[1] == "сверни":
             minimized.append(window)
-        return tell(window, 0xF030 if resizing[1] == "разверни" else 0xF020)
+        return tell(window, 0xF020 if resizing[1] == "сверни" else 0xF120 if hidden else 0xF030)
     if re.match(r"(?:(?:поставь|заведи|включи|запусти) )?(?:мне )?таймер|засеки", said):
         seconds = duration(said, 60)
         if seconds:
@@ -1536,7 +1777,7 @@ def execute(text):
         url = place and tokens(clean(place[2])) and next((url for url, names in SEARCH.items() if place[1].lower().startswith(names)), None)
         if verb != "найди" and not url:
             return open_or_search(rest)
-        os.startfile((url or "https://www.google.com/search?q=") + quote_plus(place[2] if url else rest))
+        launch((url or "https://www.google.com/search?q=") + quote_plus(place[2] if url else rest))
         return "Открыл поиск"
     if verb == "переведи":
         rest = re.sub(rf"^(.+) (на (?:{'|'.join(LANGUAGES)})\w*)$", r"\2 \1", rest, flags=re.I)
@@ -1550,8 +1791,8 @@ def execute(text):
         if not name:  # «закрой это»
             raise Unclear("Скажи, что закрыть: вкладку или окно")
         window = program_window(name)
-        if not window and site_open(name):
-            return tell(browser_window(), 34015)
+        if not window and (site := site_window(name)):
+            return tell(site, 34015)
         if not window:
             raise Unclear(f"Не вижу {name} в открытой вкладке" if SITES.get(alias(name)) else f"Не нашёл окно: {name}")
         done = tell(window, 0xF060)  # как крестик: программа спросит про несохранённое
@@ -1628,7 +1869,9 @@ def catalog():
             found.setdefault((id(table), action), (prefix, []))[1].append(phrase)
     return [[prefix + names[0], ", ".join(names)] for prefix, names in found.values()] + [
         *([names[0], ", ".join(names)] for names in (SKIP_AD, SUBTITLES, RESTART, NO_TIMER)), ["на второй монитор", "перенеси окно на другой экран"],
-        ["на главный монитор", "перенеси окно на первый экран"], ["громкость 50", "звук"],
+        ["на главный монитор", "перенеси окно на первый экран"], ["сверни хром на втором мониторе", "второй браузер, окно на другом экране"],
+        ["закрой хром на втором мониторе", "второй браузер, окно на другом экране"], ["сверни все на втором мониторе", "окна на другом экране"],
+        ["открой ютуб на втором мониторе", "сайт на другом экране"], ["громкость 50", "звук"],
         ["вперед на 10 секунд", "перемотай видео"], ["назад на 10 секунд", "отмотай видео"],
         ["вперед на 1 минуту", "перемотай видео"], ["назад на 1 минуту", "отмотай видео"], [NOTES[0], ", ".join(NOTES)],
         ["выключи компьютер через 1 час", "сон"], ["напомни через 20 минут", "напоминание"],

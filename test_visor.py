@@ -17,22 +17,39 @@ import visor as app
 
 
 # Настоящие функции: в тестах вместо них заглушки
-BROWSER_WINDOW, ACTIVE_WINDOW, START_TIMER = app.browser_window, app.active_window, app.start_timer
+BROWSERS, ACTIVE_WINDOW, START_TIMER = app.browsers, app.active_window, app.start_timer
+
+
+SCREENS = [((0, 0, 2560, 1440), (0, 0, 2560, 1400), True), ((-1920, 0, 0, 1080), (-1920, 0, 0, 1040), False)]  # главный монитор и второй, слева от него
 
 
 class Test(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        for name in ("press", "powershell", "os.startfile", "subprocess.run", "start_timer", "ctypes.windll", "browser_window",
-                     "active_window", "windows"):
+        for name in ("press", "powershell", "os.startfile", "subprocess.run", "start_timer", "ctypes.windll", "browsers",
+                     "active_window", "every_window"):
             p = patch(f"{app.__name__}.{name}")
             setattr(self, name.split(".")[-1], p.start())
             self.addCleanup(p.stop)
-        for name, value in {"DIR": Path(folder.name), "SHORTCUTS": [(Path(folder.name), "*")], "store_apps": dict, "asked": None}.items():
+        self.windows, self.browsers.return_value, self.second = self.every_window, [7], set()  # second: окна на втором мониторе
+        self.windll.user32.IsIconic.return_value = False
+        self.windll.user32.MonitorFromWindow.side_effect = lambda window, _: window in self.second
+        for name, value in {"DIR": Path(folder.name), "SHORTCUTS": [(Path(folder.name), "*")], "store_apps": dict, "asked": None,
+                            "monitors": lambda: SCREENS, "monitor": lambda number: SCREENS[number]}.items():
             p = patch.object(app, name, value)
             p.start()
             self.addCleanup(p.stop)
+
+    def desktop(self, windows, active, second=()):
+        """Открытые окна [(окно, заголовок)]. Какие из них браузеры и какое активное, решает настоящий код."""
+        user32, self.windows.return_value = self.windll.user32, windows
+        self.second.update(second)
+        user32.GetForegroundWindow.return_value, user32.GetWindow.return_value = active, 0
+        self.browsers.side_effect, self.active_window.side_effect = BROWSERS, ACTIVE_WINDOW
+        p = patch.object(app, "program", lambda window, full=False: "chrome.exe" if "Chrome" in dict(windows)[window] else "other.exe")
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_commands(self):
         app.command("Громче.")
@@ -87,17 +104,17 @@ class Test(unittest.TestCase):
     def test_tabs(self):
         for text in ("Закрой вкладку", "закрой текущую вкладку в браузере", "закрой вкладку которая сейчас открыта"):
             app.command(text)
-            self.windll.user32.PostMessageW.assert_called_once_with(self.browser_window.return_value, 0x112, 34015, 0)
+            self.windll.user32.PostMessageW.assert_called_once_with(self.browsers.return_value[0], 0x112, 34015, 0)
             self.windll.user32.PostMessageW.reset_mock()
         for text, code in {"Открой вкладку": 34014, "открой новую вкладку в браузере": 34014, "новая вкладка": 34014,
                            "открой следующую вкладку": 34016, "предыдущую вкладку": 34017}.items():
             app.command(text)
-            self.windll.user32.PostMessageW.assert_called_once_with(self.browser_window.return_value, 0x112, code, 0)
+            self.windll.user32.PostMessageW.assert_called_once_with(self.browsers.return_value[0], 0x112, code, 0)
             self.windll.user32.PostMessageW.reset_mock()
         self.startfile.assert_not_called()
         app.command("открой вкладку chess.com")
         self.startfile.assert_called_once_with("https://chess.com")
-        self.browser_window.return_value = None
+        self.browsers.return_value = []
         self.assertIn("Не нашёл", app.command("закрой вкладку"))
         self.windll.user32.PostMessageW.assert_not_called()
         (app.DIR / "Google Chrome.lnk").touch()
@@ -114,7 +131,10 @@ class Test(unittest.TestCase):
         with patch.object(app, "find_program", return_value=("имя", "ярлык")), patch.object(app.time, "sleep"):
             buttons = [text for groups in app.PANELS.values() for items in groups.values() for _, text in items]
             for word in [*buttons, *(text for text, _ in app.catalog())]:
-                app.execute(word)  # кнопка с неизвестной командой упадёт с Unclear
+                if app.located(word):
+                    self.assertNotRegex(app.command(word), "Не знаю|Не уверен|Понял как")
+                else:
+                    app.execute(word)  # кнопка с неизвестной командой упадёт с Unclear
         self.windll.user32.IsIconic.return_value = False
         for word in app.WINDOW:  # каждую фразу должно быть слышно целиком, после всех замен
             self.assertEqual(app.command(word), "Готово", word)
@@ -161,14 +181,14 @@ class Test(unittest.TestCase):
         for text in ("закрой это", "закрой", "закрепи вкладку"):
             app.command(text)
         self.windll.user32.PostMessageW.assert_not_called()
-        self.windows.return_value, self.browser_window.return_value = [(2, "Discord | Друзья - Google Chrome")], 2
+        self.windows.return_value, self.browsers.return_value = [(2, "Discord | Друзья - Google Chrome")], [2]
         app.command("закрой дискорд")  # открыт сайтом: закрываем вкладку, а не весь браузер
         self.windll.user32.PostMessageW.assert_called_once_with(2, 0x112, 34015, 0)
         self.windll.user32.PostMessageW.return_value = 0
         self.assertIn("администратора", app.command("закрой хром"))
 
     def test_skip_ad(self):
-        self.browser_window.return_value = 42
+        self.browsers.return_value = [42]
         self.assertEqual(app.command("Пропусти рекламу."), "Пропустил")
         script, window = self.powershell.call_args[0]
         self.assertIn("-match 'ytp-(skip-ad|ad-skip)-button'", script)
@@ -180,7 +200,7 @@ class Test(unittest.TestCase):
     def test_fullscreen(self, sleep):
         post, style = self.windll.user32.PostMessageW, self.windll.user32.GetWindowLongW
         self.windll.user32.MapVirtualKeyW.return_value = 1
-        self.browser_window.return_value = self.windll.user32.GetForegroundWindow.return_value = 42
+        self.browsers.return_value, self.windll.user32.GetForegroundWindow.return_value = [42], 42
         style.return_value = 0x16CF0000  # обычное окно
         self.assertIn("не включён", app.command("обратно"))
         self.windows.return_value = [(42, "Котики - YouTube - Google Chrome")]
@@ -232,7 +252,7 @@ class Test(unittest.TestCase):
         post.assert_not_called()
         app.command(said)
         app.command("Нет, закрой вкладку")
-        post.assert_called_once_with(self.browser_window.return_value, 0x112, 34015, 0)
+        post.assert_called_once_with(self.browsers.return_value[0], 0x112, 34015, 0)
         post.reset_mock()
         self.assertEqual(app.command(said + " и погромче звук бро"), "Готово. Не уверен. Верни вкладку? Скажи: да")
         self.assertEqual(app.command("Да, верни."), "Готово")
@@ -304,7 +324,7 @@ class Test(unittest.TestCase):
         user32.GetWindow.side_effect = lambda window, _: window == 1
         self.windows.return_value = [(1, "Закладка добавлена"), (2, "Вкладка - Google Chrome")]
         with patch.object(app, "program", return_value="chrome.exe"):
-            self.assertEqual(BROWSER_WINDOW(), 2)
+            self.assertEqual(BROWSERS(), [2])
         user32.GetForegroundWindow.return_value = 9
 
         def owner(window, pid):
@@ -321,9 +341,7 @@ class Test(unittest.TestCase):
                 (app.DIR / f"{name}.lnk").touch()
         user32, timer = self.windll.user32, threading.Timer(9, print)
         user32.MapVirtualKeyW.return_value = 1
-        user32.IsIconic.return_value = False
-        self.windows.return_value = [(1, "Discord"), (2, "Котики - YouTube - Google Chrome"), (3, "Steam")]
-        self.browser_window.return_value, self.active_window.return_value = 2, 3
+        self.desktop([(1, "Discord"), (2, "Котики - YouTube - Google Chrome"), (3, "Steam"), (4, "Почта - Google Chrome")], 3, {4})
         notes = app.DIR / "notes.txt"
 
         def effects(text):
@@ -343,13 +361,13 @@ class Test(unittest.TestCase):
             mocks = (self.press, self.powershell, self.startfile, self.run, self.start_timer, user32.PostMessageW, user32.LockWorkStation, move, cancel)
             for line in Path(__file__).with_name("phrases.txt").read_text("utf-8").splitlines():
                 wanted, texts = line.split(" = ")
-                user32.GetWindowLongW.return_value = 0 if wanted == "обратно" else 0xC00000
+                user32.GetWindowLongW.return_value = 0 if "обратно" in wanted else 0xC00000
                 expected = effects(wanted) if wanted != "-" else None
                 self.assertEqual(expected is None, wanted == "-", wanted)
                 for text in texts.split("; "):
                     if effects(text) != expected:
                         with self.subTest(text):
-                            self.fail(f"это не «{wanted}»: {app.command(text)}")
+                            self.fail(f"это не «{wanted}»: {effects(text)}")
 
     def test_split(self):
         for text, parts in {"Сири, открой ютуб и сделай погромче": ["открой ютуб", "сделай погромче"],
@@ -421,10 +439,62 @@ class Test(unittest.TestCase):
         app.command("разверни окно")
         user32.PostMessageW.assert_called_with(1, 0x112, 0xF120, 0)
 
+    @patch(f"{app.__name__}.time.sleep")
+    def test_two_browsers(self, sleep):
+        """Два Хрома на двух мониторах: команда попадает в тот, о котором сказали."""
+        user32, post, hidden = self.windll.user32, self.windll.user32.PostMessageW, set()
+        self.desktop([(1, "Сериал - Google Chrome"), (2, "Котики - YouTube - Google Chrome"), (3, "Discord")], 1, {2, 3})
+        user32.IsIconic.side_effect = lambda window: window in hidden
+        self.addCleanup(app.minimized.clear)
+
+        def sent(text):
+            """Кому и какую команду послал VISOR."""
+            post.reset_mock()
+            self.answer = app.command(text)
+            return [(call[0][0], call[0][2]) for call in post.call_args_list if call[0][1] == 0x112]
+
+        for text, calls in {"сверни хром на втором мониторе": [(2, 0xF020)], "сверни хром на первом мониторе": [(1, 0xF020)], "сверни хром": [(1, 0xF020)],
+                            "Закрой Хром, который справа.": [(1, 0xF060)], "закрой второй хром": [(2, 0xF060)], "сверни хром на 2 мониторе": [(2, 0xF020)],
+                            "сверни окно на втором мониторе": [(2, 0xF020)], "сверни дискорд на другом мониторе": [(3, 0xF020)],
+                            "закрой вкладку на втором мониторе": [(2, 34015)], "закрой вкладку": [(1, 34015)], "закрой ютуб": [(2, 34015)],
+                            "сверни оба хрома": [(1, 0xF020), (2, 0xF020)], "сверни хром и на первом и на втором мониторе": [(1, 0xF020), (2, 0xF020)],
+                            "сверни все на втором мониторе": [(2, 0xF020), (3, 0xF020)], "закрой хром и дискорд на втором мониторе": [(2, 0xF060), (3, 0xF060)],
+                            "сверни хром на первом и закрой на втором": [(1, 0xF020), (2, 0xF060)], "закрой другое окно хрома": [(2, 0xF060)],
+                            "закрой дискорд на первом мониторе": [], "закрой хром на дальнем мониторе": []}.items():
+            self.assertEqual(sent(text), calls, text)
+        self.assertEqual(sent("закрой стим на втором мониторе"), [])
+        self.assertIn("на втором мониторе", self.answer)
+        self.assertIn("на каком мониторе", app.command("закрой хром на дальнем мониторе"))
+        self.assertEqual(sent("закрой второе окно"), [])
+        self.assertEqual(self.answer, "Не уверен. Закрой окно на втором мониторе? Скажи: да")
+        self.assertEqual(sent("да"), [(2, 0xF060)])
+        hidden.add(2)
+        self.assertEqual(sent("разверни хром"), [(2, 0xF120)])  # один свёрнут, его и просят вернуть
+        hidden.clear()
+        sent("пропусти рекламу")
+        self.assertEqual(self.powershell.call_args[0][1], "2")  # сверху другой Хром, а реклама на Ютубе
+        app.command("открой чат гпт на втором мониторе")
+        self.startfile.assert_called_with("chrome.exe", arguments="https://chatgpt.com")
+        with patch.object(app, "move_window", return_value="Перенёс") as move:
+            app.command("перенеси хром со второго монитора на первый")
+            move.assert_called_with(2, "перв")
+            self.second.clear()  # на втором мониторе пусто
+            move.reset_mock()
+            self.assertEqual(sent("покажи второй хром"), [])
+            move.assert_not_called()
+            app.command("разверни хром на втором мониторе")
+            move.assert_called_with(1, "втор")
+            app.command("открой дискорд на втором мониторе")
+            move.assert_called_with(3, "втор")
+        with patch.object(app, "monitors", return_value=SCREENS[:1]):
+            self.assertEqual(sent("сверни хром на втором мониторе"), [])
+            self.assertEqual(self.answer, "Не вижу второго монитора")
+        self.assertEqual([app.pick_monitor(SCREENS, SCREENS[0], where) for where in ("больш", "маленьк")], SCREENS)
+
     def test_rewind(self):
         post = self.windll.user32.PostMessageW
         self.windll.user32.MapVirtualKeyW.return_value = 1
-        self.browser_window.return_value = self.windll.user32.GetForegroundWindow.return_value = 42
+        self.browsers.return_value, self.windll.user32.GetForegroundWindow.return_value = [42], 42
         self.windows.return_value = [(42, "Фильм - Кинопоиск - Google Chrome")]
         for text, seconds in {"перемотай на 30 секунд": 30, "назад на минуту": -60, "вперед на 10 секунд": 10, "отмотай на 20 секунд": -20,
                               "перемотай видео назад": -10, "перемотай на полминуты назад": -30, "мотни на 45": 45, "включи видео сначала": -86400}.items():
