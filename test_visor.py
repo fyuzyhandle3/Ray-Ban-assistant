@@ -223,6 +223,11 @@ class Test(unittest.TestCase):
         style.side_effect = [0x16000000, 0x16CF0000, 0x16000000]
         self.assertEqual(app.command("во весь экран"), "Готово")
         self.assertEqual([call[0][1:3] for call in post.call_args_list], [(0x112, 34030), (0x6, 1), (0x100, 0x46), (0x101, 0x46), (0x6, 0)])
+        post.reset_mock()  # сверху Телеграм, а эфир на Твиче идёт в окне под ним
+        self.browsers.return_value, style.side_effect = [7, 42], [0x16CF0000, 0x16000000]
+        self.powershell.side_effect = lambda script, window: "$best" in script or window == "42"  # F можно нажать в обоих окнах
+        self.assertEqual(app.command("во весь экран"), "Готово")
+        self.assertEqual({call[0][0] for call in post.call_args_list}, {42})
 
     def test_understand(self):
         for text, phrase in {"вкладку следующую": "следующая вкладка", "следущая вкладка": "следующая вкладка", "весь экран": "во весь экран",
@@ -291,6 +296,15 @@ class Test(unittest.TestCase):
             app.command(f"абракадабра {number}")
         self.assertEqual(missed(), [f"абракадабра {number}" for number in range(2, 7)])
         self.assertEqual(app.learned()[said], "закрой вкладку")
+
+    def test_forget_clear(self):
+        """После обновления VISOR понял старую фразу: просьба научить его пропадает сама."""
+        (app.DIR / "Wallpaper Engine.url").touch()
+        for said in ("запусти wall pepper engine", "сделай погромче", "абракадабра", "открой то не знаю что"):
+            app.learn(said, "")
+        app.learn("сделай красиво", "пауза")
+        app.forget_clear()
+        self.assertEqual(app.learned(), {"абракадабра": "", "открой то не знаю что": "", "сделай красиво": "пауза"})
 
     def test_autostart(self):
         key = r"Software\VISOR-test"

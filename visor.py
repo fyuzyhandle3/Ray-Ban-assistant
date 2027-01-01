@@ -512,13 +512,16 @@ LOCK = ("заблокируй", "заблокируй компьютер", "за
 BROWSERS = ("chrome.exe", "msedge.exe", "opera.exe", "browser.exe", "brave.exe")
 
 # Все фразы, на которые похожей может оказаться сказанная: (команда, что она делает, как её ещё говорят)
+# Что делают со страницей, а не с окном: «обнови», «листай вниз», «во весь экран»
+ON_PAGE = {*FULLSCREEN, *(phrase for phrase, action in WINDOW.items() if action < 0xF000),
+           *(phrase for phrase, (codes, _) in KEYS.items() if codes[-1] in (0x21, 0x22, 0x23, 0x24))}
 COMMANDS = [(phrase, (number, action), phrase) for number, table in enumerate((
     KEYS, WINDOW, FULLSCREEN, MODES, POWER, *map(dict.fromkeys, (SUBTITLES, RESTART, SKIP_AD, NOTES, CANCEL, NO_TIMER, LOCK))))
     for phrase, action in table.items()]
 COMMANDS += [(f"{verb} {name}", (verb, APPS.get(name) or SITES[name]), f"{said} {name}")
              for name in {**SITES, **APPS} for verb, line in {"открой": "открой", "закрой": "закрой, выключи, выйди", "сверни": "сверни, убери",
                                                               "разверни": "разверни, верни, весь экран"}.items() for said in line.split(", ")]
-COMMANDS += [("обнови страницу", ("обнови", name), "обнови " + name) for name in SITES if name not in APPS]
+COMMANDS += [("обнови страницу", ("обнови", name), said + name) for said in ("обнови ", "перезагрузи ") for name in SITES if name not in APPS]
 
 
 def press(*codes):
@@ -654,6 +657,12 @@ def site_window(name):
                  and re.search(rf"(?<!\w){re.escape(known)}(?!\w)", titles.get(window, "").rpartition(" - ")[0], re.I)), None)
 
 
+def at_site(names):
+    """Пока выполняется блок, VISOR видит только браузер с названным сайтом: «обнови твич», когда сверху другой Хром. Не открыт, значит все окна."""
+    window = next(filter(None, map(site_window, names)), None)
+    return among([window] if window else only.windows, only.where)
+
+
 def tell(window, action):
     """Команда прямо окну: активное окно не меняется, и клавиши не попадут в игру."""
     done = ctypes.windll.user32.PostMessageW(window, 0x112, action, 0)
@@ -762,12 +771,20 @@ $wait = [WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -
 $media = $wait.MakeGenericMethod($manager).Invoke($null, @($manager::RequestAsync())).Result.GetCurrentSession()
 if (-not $media) { exit 3 }
 """
-# Можно ли нажать F. В поле ввода клавиша напечатала бы букву. А на Киного и похожих сайтах плеер это отдельная страница
-# внутри страницы: пока фокус не в ней, клавишу она не услышит. Такую страницу узнаём по размеру и форме экрана.
-PLAYER = MEDIA + """
+# Играет ли именно в этом окне: Windows знает название ролика и канал, что-то из них есть в заголовке вкладки.
+HERE = MEDIA + """
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $ui = [Windows.Automation.AutomationElement]
 $window = $ui::FromHandle([IntPtr][long]$env:VISOR)
+$about = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime]
+$here = try {
+    $about = $wait.MakeGenericMethod($about).Invoke($null, @($media.TryGetMediaPropertiesAsync())).Result
+    $about.Title, $about.Artist | Where-Object { $_.Length -gt 2 -and $window.Current.Name.Contains($_) }
+} catch { }  # название ещё не готово
+"""
+# Можно ли нажать F. В поле ввода клавиша напечатала бы букву. А на Киного и похожих сайтах плеер это отдельная страница
+# внутри страницы: пока фокус не в ней, клавишу она не услышит. Такую страницу узнаём по размеру и форме экрана.
+PLAYER = HERE + """
 $page = New-Object Windows.Automation.PropertyCondition($ui::AutomationIdProperty, 'RootWebArea')
 $focused = New-Object Windows.Automation.PropertyCondition($ui::HasKeyboardFocusProperty, $true)
 $end = (Get-Date).AddSeconds(5)
@@ -789,7 +806,10 @@ for ($i = 1; $i -lt $pages.Count; $i++) {
 $focus, $text = $player.FindFirst('Subtree', $focused), $null
 if ($best -and $best -lt 1e6) { $player.SetFocus() }
 elseif (-not $focus -or $focus.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$text) -and
-    $text.DocumentRange.GetAttributeValue([Windows.Automation.TextPattern]::IsReadOnlyAttribute) -eq $false) { exit 3 }
+    $text.DocumentRange.GetAttributeValue([Windows.Automation.TextPattern]::IsReadOnlyAttribute) -eq $false) {
+    if (-not $here) { exit 3 }
+    $player.SetFocus()  # видео здесь, а фокус в чате
+}
 """
 SHIFT = MEDIA + """
 $line, $play = $media.GetTimelineProperties(), $media.GetPlaybackInfo()
@@ -852,7 +872,9 @@ def fullscreen(on):
     if not on:
         window = next(filter(is_full, found), None)
         return tell(window, 34030) if window else "Полный экран не включён"
-    # Из нескольких браузеров сначала ищем тот, где точно плеер, а не просто страница, на которой можно нажать F
+    # Из нескольких браузеров нужен тот, где играет, потом тот, где точно плеер, а не просто страница, на которой можно нажать F
+    if len(found) > 1:
+        found = [window for window in found if powershell(HERE + "if (-not $here) { exit 3 }", str(window))] or found
     checks = (PLAYER + "if (-not $best) { exit 3 }", PLAYER) if len(found) > 1 else (PLAYER,)
     video = next((window for check in checks for window in found if on_youtube(window) or powershell(check, str(window))), None)
     window = video or found[0]
@@ -1140,6 +1162,8 @@ def closest(heard):
         got = sum(map(weight, wanted & heard))
         # «Не закрывай» само по себе не команда, а «игровой» не значит «закрой игру»
         if "не" in wanted and wanted != heard or wanted & ENDING - heard:
+            continue
+        if action[0] == "разверни" and heard & {*ENDING, "сверни"}:  # «выйди из полного экрана на твиче»
             continue
         if got and (wanted <= heard or not heard <= VERBS.keys()):  # из одного «закрой» не понять, что закрыть
             size = sum(map(weight, wanted))
@@ -1523,6 +1547,13 @@ def learn(said, phrase):
         part.replace(DIR / "learned.json")  # если запись оборвётся, выученное останется
 
 
+def forget_clear():
+    """Убирает из непонятых то, что VISOR понимает теперь, например после обновления: учить этому больше не нужно."""
+    for said, phrase in learned().items():
+        if not phrase and (does(said) or kind(said) == "открой" and find_target(said.partition(" ")[2], None)):
+            learn(said, None)
+
+
 def command(text):
     global asked
     waiting, asked = asked, None
@@ -1637,7 +1668,8 @@ def single(text):
     if phrase in WINDOW:  # в ответе понятнее главное имя: «верни вкладку», а не «закрытая вкладка»
         phrase = next(name for name in WINDOW if WINDOW[name] == WINDOW[phrase])
     if phrase != said and sure >= 0.75:
-        return ("" if sure == 1 else f"Понял как «{phrase}». ") + command(phrase)
+        with at_site({*heard} & SITES.keys() if phrase in ON_PAGE else ()):
+            return ("" if sure == 1 else f"Понял как «{phrase}». ") + command(phrase)
     if strange and len(heard) > 1 and kind(text) != "открой" and all(word[0] == "?" or word == "открой" for word in heard):
         name = " ".join(word for word in text.split() if tokens(word) != ["открой"])
         if find_program(name):  # «эксель открой», «wall pepper engine». А одно слово может быть случайным
@@ -1672,7 +1704,7 @@ def execute(text):
                 if bool(ctypes.windll.user32.IsIconic(window)) != hide:
                     tell(window, 0xF020 if hide else 0xF120)
             return "Готово"
-        if only.windows is not None and codes[-1] in (0x21, 0x22, 0x23, 0x24):  # листаем, не забирая фокус
+        if only.windows is not None and said in ON_PAGE:  # листаем, не забирая фокус
             window = active_window()
             if not window:
                 return "Нет открытого окна"
@@ -1735,7 +1767,8 @@ def execute(text):
     if moving or resizing:
         name = (moving[1] or moving[3] or "") if moving else resizing[2]
         if resizing and resizing[1] == "разверни" and name in SITES and name not in APPS:  # «разверни ютуб» это про видео
-            return execute("на весь экран")
+            with at_site([name]):
+                return execute("на весь экран")
         hidden = [window for window, _ in windows() if ctypes.windll.user32.IsIconic(window)]
         if hidden and resizing and resizing[1] == "разверни" and "весь экран" not in said:  # из двух Хромов возвращаем свёрнутый
             with among(hidden):
@@ -2482,7 +2515,7 @@ def main():
         messagebox.showerror("VISOR", f"Не удалось запустить. Возможно, порт {PORT} занят другой программой.\n\n{error}")
         return
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    threading.Thread(target=store_apps, daemon=True).start()  # чтобы первое «открой» не ждало
+    threading.Thread(target=lambda: (store_apps(), forget_clear()), daemon=True).start()  # чтобы первое «открой» не ждало
     show_window(server)
 
 
