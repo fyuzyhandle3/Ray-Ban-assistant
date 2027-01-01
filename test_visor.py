@@ -413,6 +413,31 @@ class Test(unittest.TestCase):
                         with self.subTest(text):
                             self.fail(f"это не «{wanted}»: {effects(text)}")
 
+    def test_bring(self):
+        """Фразы из журнала: диктовка искажает слова, а Хром открыт на обоих мониторах."""
+        post = self.windll.user32.PostMessageW
+        self.desktop([(1, "Стример - Twitch - Google Chrome"), (4, "Telegram Web - Google Chrome"), (5, "Discord"), (6, "Wallpaper Engine")], 1, {4, 5})
+        (app.DIR / "Wallpaper Engine.lnk").touch()
+        for text, moves in {"Выведи браузер на первый монитор": [(4, "перв")], "выйди браузер на первый монитор": [(4, "перв")],
+                            "выведи браузер на второй монитор": [(1, "втор")], "Перенеси Chrome Tchum на второй монитор": [(1, "втор")],
+                            "перенеси твич на первый монитор": [(1, "перв")], "Принеси хром и Twitch": [(1, "друг")],
+                            "Wallpaper сверни и браузер выстави на в первой монитор": [(4, "перв")],
+                            "Алло дура браузер выведи": [], "не выводи браузер на первый монитор": [],
+                            "Перенеси первую вкладку Chrome на второй монитор": []}.items():
+            post.reset_mock()
+            with self.subTest(text), patch.object(app, "move_window", return_value="Перенёс") as move, patch.object(app.time, "sleep"):
+                app.asked = None
+                app.command(text)
+                self.assertEqual([call.args for call in move.call_args_list], moves)
+                self.assertEqual([call.args[0] for call in post.call_args_list], [6] if "Wallpaper" in text else [])
+        for text, windows in {"Сверни Val Paper Range": [6], "Wall Pepper engine сверни\nWall Pepper engine сверни": [6], "Закрой Val Paper Range": [],
+                              "Сильнее всего окна на втором мониторе": [4, 5]}.items():
+            post.reset_mock()
+            with self.subTest(text):
+                app.asked = None
+                app.command(text)
+                self.assertEqual([call.args[0] for call in post.call_args_list], windows)
+
     def test_split(self):
         for text, parts in {"Сири, открой ютуб и сделай погромче": ["открой ютуб", "сделай погромче"],
                             "сначала сверни все, а потом открой стим": ["сверни все", "открой стим"],

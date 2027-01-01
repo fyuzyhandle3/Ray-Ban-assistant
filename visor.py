@@ -236,7 +236,8 @@ VERBS = {
     "заблокируй": "заблок блокир залоч lock.",
     "дублируй": "дублир продубл дублик",
     "перенеси": "перенес перенос перемес перемещ перекин перекид передвин передвиг перетащ перетас переброс перебрас перестав "
-                "закин закид кинь кида отправ сдвин",
+                "закин закид кинь кида отправ сдвин вывед вывест выводи вывез вынес вынос выстав выброс выкин выкид принес принест "
+                "привед подвин подвиг двигай двинь засунь пихн запихн швырн направь размест помест клади положи брось заброс тащи притащ",
     "прибавь": "плюс прибав добав занес внес накин накрут подкрут подним подня повыс",
     "убавь": "минус убав сбав скрут сниз сниж опуст пониз приглуш",
     "увеличь": "увелич больш побольш приблиз крупн покрупн",
@@ -360,6 +361,8 @@ SCREEN_NOUN = r"(?:мон|экран|диспле)\w*"
 SIDES = "|".join(side + r"(?=\w+ мон)" if side in ("больш", "маленьк") else side for side in SCREENS)  # «большой экран» это «во весь экран»
 MOVE = (r"(?:(?:перенеси|перенести|перемести|переместить|перекинь|передвинь|перетащи|закинь|отправь|поставь)"
         rf"(?: (.+?))? )?на ({SIDES})\w* {SCREEN_NOUN}(?: (.+))?")
+# «Выведи» диктовка слышит как «введи» или «выйди», а это уже другие команды. Но перед «на первый монитор» смысл один
+MISHEARD = re.compile(rf"\b(?:вы веди|введи|веди|выйди|переведи|установи)(?:те)?(?= (?:\w+ )*?на (?:{SIDES}|[12])(?!\w*[ое]м\b)\w* {SCREEN_NOUN})", re.I)
 # Где искать окно: «на втором мониторе», «со второго экрана», «второй хром». А «на второй монитор» это куда перенести
 SPOT = re.compile(rf"(?:\b(на|в|во|с|со|из) )?\b({SIDES})н?(ый|ий|ой|ое|ее|ую|юю|ая|яя|ом|ем|ого|его)\b(?: ({SCREEN_NOUN}))?")
 ONE_SCREEN = rf"(?:на )?(?:(?:{SIDES})н?[ое]м|[12])(?: {SCREEN_NOUN})?"
@@ -433,7 +436,7 @@ KEYS = phrases({
     ((0xAF,), 50): "громкость на максимум, максимальная громкость, звук на максимум, звук на полную, звук на всю, самая большая громкость",
     ((0xAF,), 1): "включи звук, верни звук, звук обратно, сними беззвучный, размуть",  # в Windows «громче» снимает беззвучный режим
     ((0xAD,), 1): "без звука, выключи звук, убери звук, отключи звук, выруби звук, вырубить звук, замьють, мьют, заглуши звук, беззвучный режим, тихо",
-    ((0x5B, 0x4D), 1): "сверни все, сверни все окна, убери все окна, убери все с экрана, рабочий стол, покажи рабочий стол, открой рабочий стол, выйди на рабочий стол, все окна вниз",
+    ((0x5B, 0x4D), 1): "сверни все, сверни все окна, убери все окна, убери все с экрана, рабочий стол, выведи рабочий стол, покажи рабочий стол, открой рабочий стол, выйди на рабочий стол, все окна вниз",
     ((0x5B, 0x10, 0x4D), 1): "разверни все, разверни все окна, верни окна, верни все, верни все окна, открой все окна",
     ((0x5B, 0x2C), 1): "скриншот, скриншот экрана, скриншот рабочего стола, снимок рабочего стола, сфоткай экран, сделай скриншот, сними экран, снимок экрана, сделай снимок экрана",
     ((0x12, 0x09), 1): "другое окно, переключи окно, следующее окно, предыдущее окно, альт таб, alt tab, другая программа, следующая программа, предыдущая программа, переключи программу",
@@ -650,6 +653,18 @@ def named_window(name):
     return program_window(name) or site_window(name)
 
 
+def alike_window(name):
+    """Открытое окно, чьё имя звучит похоже: «val paper range» это Wallpaper Engine. Закрывать по такому сходству нельзя."""
+    def heard(text):
+        return "".join(map(sound, re.findall(r"\w+", text)))
+
+    def alike(row):
+        return SequenceMatcher(None, heard(name), heard(row[1].rpartition(" - ")[2])).ratio()
+
+    best = max(windows(), key=alike, default=None)
+    return best[0] if best and len(heard(name)) > 6 and alike(best) > 0.78 else None
+
+
 def site_window(name):
     """Браузер, в котором сейчас открыт этот сайт: его имя есть в заголовке вкладки."""
     wanted, titles = SITES.get(name) or SITES.get(alias(name)), dict(windows())
@@ -731,6 +746,9 @@ def move_window(window, where):
                                 width, height, 0x14)  # не менять порядок окон и не забирать фокус
     if maximized:
         user32.ShowWindow(window, 3)
+    if not user32.GetWindowLongW(window, -20) & 8:  # поднять над окнами, которые там уже лежат. Фокус не забираем
+        for layer in (-1, -2):
+            user32.SetWindowPos(window, ctypes.c_void_p(layer), 0, 0, 0, 0, 0x13)
     return "Перенёс" if moved else "Windows не дала перенести это окно"
 
 
@@ -1072,7 +1090,8 @@ def clean(text):
                          r"\bпол (?=час|мин)": "пол", r"\bс (?:самого )?начала\b": "сначала",
                          r"^в закладки$": "добавь в закладки", r"\b(?:что|как|чего|почему)[- ]то (?=тих|громк|мелк)": "слишком ",
                          r"\b(тих\w*|громк\w*|мелк\w*) (?:что|как|чего|почему)[- ]то\b": r"слишком \1",
-                         r"\bне (?:рас|у)слыша(?=л)": "прослуша"}.items():
+                         r"\bне (?:рас|у)слыша(?=л)": "прослуша", r"\bманитор": "монитор", r"\bперый\b": "первый",
+                         r"\bчтобы (.+) был\w*(?= на )": r"\1", r"\bсильнее всего (?=окн)": "сверни все ", r"\bсильнее (?=все|окн|хром|браузер)": "сверни "}.items():
         text = re.sub(broken, word, text)
     return text
 
@@ -1159,6 +1178,8 @@ def closest(heard):
     heard, found = set(heard), []
     strange = sum(word[0] == "?" for word in heard)
     for phrase, action, wanted in COMMANDS:
+        if action[0] == "открой" and "сверни" in heard:  # «обои сверни»
+            continue
         got = sum(map(weight, wanted & heard))
         # «Не закрывай» само по себе не команда, а «игровой» не значит «закрой игру»
         if "не" in wanted and wanted != heard or wanted & ENDING - heard:
@@ -1275,16 +1296,22 @@ def measured(said):
     if screen:
         where = f"на {SCREENS[screen[1]]} монитор"
         rest = tokens(said.replace(screen[0], " "))
-        name = " ".join(word.strip("?") for word in rest if word not in {**VERBS, **QUALITIES}
+        strange, owners = [word for word in rest if word[0] == "?"], {*rest} & (OWNERS - {"окно"})
+        sure = 0.6 if owners and len(strange) > 2 and "перенеси" not in rest else 1
+        name = " ".join(word.strip("?") for word in rest if not (owners and word[0] == "?") and word not in {**VERBS, **QUALITIES}
                         and word not in ("окно", "программа", "игра", "экран", "видео")) or ("браузер" if "видео" in rest else "окно")
         if REFUSE & {*rest}:
             return None
         if "разверни" in rest or "полный" in rest:
-            return f"перенеси {name} {where} и разверни {name}", 1
-        return f"перенеси {name} {where}", 1
+            return f"перенеси {name} {where} и разверни {name}", sure
+        return f"перенеси {name} {where}", sure
     heard = tokens(re.sub(rf"\b(?:(?:на|через) )?{TIME}(?: {TIME})*", " ", said))
     if REFUSE & {*heard}:
         return None
+    strange = any(word[0] == "?" for word in heard)
+    owner = {word for word in heard if word[0] != "?"} - {"перенеси"}
+    if "перенеси" in heard and len(owner) == 1 and owner <= OWNERS and not re.search(rf"\b{IN}\b", said):  # «выведи браузер»: куда, не сказали
+        return f"перенеси {owner.pop()} на другой монитор", 0.6 if strange else 1
 
     def rest(*known):
         return [word for word in heard if word not in known]
@@ -1466,7 +1493,7 @@ def together(first, second, comma, listed):
     if kind(b) in FREE_TEXT or free(second):
         return both
     only_verb, spot = {*tokens(a)} <= VERBS.keys(), unplaced(b)[1]
-    if comma and (place(a) or place(b)
+    if comma and (place(a) or place(b) or kind(a) == "перенеси" and not SPOT.search(a) and re.fullmatch(MOVE, numbered(b))
                   or spot and not orders(b) and (only_verb and kind(a) in ("открой", "обнови", *TURN) or a in names and re.match(rf"{IN}\b", b))  # «сверни, хром на втором мониторе»
                   or unplaced(a)[1] and not spot and not orders(a) and {*tokens(b)} & {"полный", *TURN}):  # «хром на втором мониторе, сверни»
         return one
@@ -1556,6 +1583,9 @@ def forget_clear():
 
 def command(text):
     global asked
+    text = " ".join(dict.fromkeys(text.split("\n")))  # диктовка иногда присылает фразу дважды, двумя строками
+    if kind(text) not in ("запиши", "напечатай", "найди", "напомни") or MISHEARD.match(text):
+        text = MISHEARD.sub("перенеси", text)
     waiting, asked = asked, None
     reply = clean(text).strip(" .,!")
     if waiting and (reply in YES or re.match(r"да\b", reply) and {*tokens(reply)} <= {*tokens(waiting[1])}):  # «да, открой»
@@ -1577,6 +1607,8 @@ def command(text):
         if there:  # «перенеси хром и дискорд на второй монитор»
             parts[at - 1] += f" на {SCREENS[there[2]]} монитор"
     for number, part in enumerate(parts, 1):
+        if same.startswith("перенеси") and unplaced(part)[0] in names and (window := named_window(name)) and window == named_window(unplaced(part)[0]):
+            continue  # «перенеси хром и твич»: Твич открыт в этом же Хроме
         if same and unplaced(part)[0] in names and not (same.startswith("перенеси") and unplaced(part)[1]):  # «закрой хром и дискорд»
             part = same.format(part)
         elif same.startswith("перенеси") and not re.fullmatch(MOVE, part, re.I) and re.fullmatch(MOVE, "перенеси " + part, re.I):
@@ -1655,7 +1687,9 @@ def single(text):
         return answer
     except Unclear as unclear:
         answer, *search = unclear.args
-    heard = tokens(said)
+    heard, words = tokens(said), text.split()
+    if len(words) > 1 and kind(words[-1]) in TURN and verb(clean(words[-1])) and kind(text) not in VERBS and find_target(" ".join(words[:-1]), None):
+        return single(f"{words[-1]} {' '.join(words[:-1])}")  # «wall pepper engine сверни»
     same = next((known[old] for old in known if heard and {*tokens(old)} == {*heard}), None)
     if same:  # научили «сделай красиво», а сказали «ну красиво сделай»
         return command(same)
@@ -1775,7 +1809,16 @@ def execute(text):
                 hidden = named_window(name)
         else:
             hidden = None
-        window = hidden or named_window(name)
+        if moving and moving[1] and moving[3]:  # «перенеси хром на первый монитор во весь экран»: это две команды
+            raise Unclear("Не понял, что сделать после переноса")
+        if moving and "вкладк" in name:
+            return "Одну вкладку переносить не умею, только весь браузер. Скажи: перенеси браузер"
+        window = hidden or named_window(name) or alike_window(name)
+        if moving and window and name and "окно" not in tokens(name):  # Хром на обоих мониторах: берём тот, которого там ещё нет
+            screens, at = monitors(), lambda found: monitor(ctypes.windll.user32.MonitorFromWindow(found, 2))
+            if len(screens) > 1 and pick_monitor(screens, at(window), moving[2]) == at(window):
+                with among([found for found, _ in windows() if at(found) != at(window)], only.where):
+                    window = program_window(name) or window
         if not window:
             raise Unclear(f"Не нашёл окно: {name}" if name else "Нет открытого окна")
         if moving:
