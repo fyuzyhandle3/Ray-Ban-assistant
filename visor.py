@@ -107,7 +107,7 @@ APPS = phrases({
     "Forza Horizon": "форзу, форза, forza",
     "TLauncher": "майнкрафт, майн, minecraft, тлаунчер",
     "Soundpad": "саундпад, soundpad",
-    "Wallpaper Engine": "обои, живые обои, уолпейпер, wallpaper engine",
+    "Wallpaper Engine": "обои, живые обои, уолпейпер, wallpaper engine, wallpaper ui, well pepper orange, val paper range",  # ui: заголовок её окна, дальше ошибки диктовки
     "Blender": "блендер, blender",
     "PyCharm": "пайчарм, pycharm",
     "Visual Studio Code": "вс код, vs code, visual studio code, визуал студио код, визуал студио, редактор кода",

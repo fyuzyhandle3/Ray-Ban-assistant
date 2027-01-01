@@ -340,7 +340,7 @@ class Test(unittest.TestCase):
             self.startfile.assert_called_once_with(link)  # сам файл удалили
             exe.touch()
             app.learn("запусти wall pepper engine", "")
-            for text in ("Запусти wall pepper engine.", "открой вол пейпер энджин", "открой wolf paper engine", "открой обои",
+            for text in ("Запусти wall pepper engine.", "открой вол пейпер энджин", "открой wolf paper engine", "открой обои", "Запусти Well Pepper Orange",
                          "wall pepper engine запусти", "Wall pepper engine", "открой wallpaper engine в стиме"):
                 self.startfile.reset_mock()
                 app.command(text)
@@ -416,7 +416,7 @@ class Test(unittest.TestCase):
     def test_bring(self):
         """Фразы из журнала: диктовка искажает слова, а Хром открыт на обоих мониторах."""
         post = self.windll.user32.PostMessageW
-        self.desktop([(1, "Стример - Twitch - Google Chrome"), (4, "Telegram Web - Google Chrome"), (5, "Discord"), (6, "Wallpaper Engine")], 1, {4, 5})
+        self.desktop([(1, "Стример - Twitch - Google Chrome"), (4, "Telegram Web - Google Chrome"), (5, "Discord"), (6, "Wallpaper UI")], 1, {4, 5})
         (app.DIR / "Wallpaper Engine.lnk").touch()
         for text, moves in {"Выведи браузер на первый монитор": [(4, "перв")], "выйди браузер на первый монитор": [(4, "перв")],
                             "выведи браузер на второй монитор": [(1, "втор")], "Перенеси Chrome Tchum на второй монитор": [(1, "втор")],
@@ -430,7 +430,7 @@ class Test(unittest.TestCase):
                 app.command(text)
                 self.assertEqual([call.args for call in move.call_args_list], moves)
                 self.assertEqual([call.args[0] for call in post.call_args_list], [6] if "Wallpaper" in text else [])
-        for text, windows in {"Сверни Val Paper Range": [6], "Wall Pepper engine сверни\nWall Pepper engine сверни": [6], "Закрой Val Paper Range": [],
+        for text, windows in {"Сверни Val Paper Range": [6], "Wall Pepper engine сверни\nWall Pepper engine сверни": [6], "сверни обои": [6], "закрой обои": [6], "Закрой Wolf Pepper Ranch": [],
                               "Сильнее всего окна на втором мониторе": [4, 5]}.items():
             post.reset_mock()
             with self.subTest(text):
